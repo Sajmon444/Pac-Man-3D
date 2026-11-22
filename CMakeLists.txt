@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.20)
+project(Pac-Man-3D C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Wyszukanie zainstalowanych pakietów OpenGL oraz GLFW
+find_package(OpenGL REQUIRED)
+find_package(glfw3 3.3 REQUIRED)
+
+# Pliki źródłowe (kompilujemy glad.c razem z main.cpp)
+add_executable(${PROJECT_NAME}
+        src/main.cpp
+        src/glad.c
+        src/glad.c
+)
+
+# Ścieżka do nagłówków GLAD (folder include/glad/glad.h)
+target_include_directories(${PROJECT_NAME} PRIVATE include)
+
+# Linkowanie bibliotek systemowych
+target_link_libraries(${PROJECT_NAME} PRIVATE
+        OpenGL::GL
+        glfw
+        ${CMAKE_DL_LIBS}
+)
