@@ -15,6 +15,8 @@ add_executable(${PROJECT_NAME}
         src/glad.c
         src/Shader.cpp
         src/Shader.h
+        src/MenuRenderer.cpp
+        src/MenuRenderer.h
 )
 
 # Ścieżka do nagłówków GLAD (folder include/glad/glad.h)

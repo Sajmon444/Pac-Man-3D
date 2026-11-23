@@ -9,6 +9,8 @@
 #include <GLFW/glfw3.h>
 #include <iostream>
 
+#include "MenuRenderer.h"
+
 /**
 - @enum GameState
 - @brief Określa aktualny stan działania aplikacji.
@@ -133,18 +135,21 @@ int main() {
 
     std::cout << "[MENU] Wybrano: START (uzyj strzalek W/S lub Gora/Dol oraz Enter)\n";
 
+    MenuRenderer menu_renderer;
+    
     while (!glfwWindowShouldClose(window)) {
         process_input(window);
 
         if (current_state == GameState::MENU) {
             // Tło dla menu
             glClearColor(0.08f, 0.10f, 0.18f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            menu_renderer.render(static_cast<int>(selected_option));
         } else {
             // Tło dla gry
             glClearColor(0.1f, 0.2f, 0.25f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
         }
-
-        glClear(GL_COLOR_BUFFER_BIT);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
