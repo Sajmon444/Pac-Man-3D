@@ -37,6 +37,7 @@ MenuOption selected_option = MenuOption::START;
 bool key_up_pressed = false;
 bool key_down_pressed = false;
 bool key_enter_pressed = false;
+bool key_escape_pressed = false;
 
 /**
  * @brief Dopasowuje obszar renderowania po zmianie rozmiaru okna.
@@ -94,12 +95,17 @@ void process_menu_input(GLFWwindow* window) {
  */
 void process_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
-        if (current_state == GameState::PLAYING) {
-            current_state = GameState::MENU;
-            std::cout << "[STAN] Powrot do menu (MENU).\n";
-        } else {
-            glfwSetWindowShouldClose(window, true);
+        if (!key_escape_pressed) {
+            if (current_state == GameState::PLAYING) {
+                current_state = GameState::MENU;
+                std::cout << "[STAN] Powrot do menu (MENU).\n";
+            } else {
+                glfwSetWindowShouldClose(window, true);
+            }
+            key_escape_pressed = true;
         }
+    } else {
+        key_escape_pressed = false;
     }
 
     if (current_state == GameState::MENU) {
@@ -135,8 +141,8 @@ int main() {
 
     std::cout << "[MENU] Wybrano: START (uzyj strzalek W/S lub Gora/Dol oraz Enter)\n";
 
-    MenuRenderer menu_renderer("assets/fonts/GasoekOne-Regular.ttf");
-
+    //MenuRenderer menu_renderer("assets/fonts/GasoekOne-Regular.ttf");
+    MenuRenderer menu_renderer("assets/fonts/RubikVinyl-Regular.ttf");
     while (!glfwWindowShouldClose(window)) {
         process_input(window);
 

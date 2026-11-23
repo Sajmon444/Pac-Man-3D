@@ -103,9 +103,9 @@ void MenuRenderer::draw_button(float offset_x, float offset_y, float width, floa
     shader_->set_vec2("uScale", width, height);
 
     if (is_active) {
-        shader_->set_vec3("uColor", 1.0f, 0.85f, 0.1f);
+        shader_->set_vec3("uColor", 1.0f, 1.0f, 0.0f);
     } else {
-        shader_->set_vec3("uColor", 0.18f, 0.28f, 0.48f);
+        shader_->set_vec3("uColor", 33.0f / 255.0f, 33.0f / 255.0f, 222.0f / 255.0f);
     }
 
     glDrawArrays(GL_TRIANGLES, 0, 6);
