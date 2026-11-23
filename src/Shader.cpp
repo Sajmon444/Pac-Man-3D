@@ -1,8 +1,8 @@
 /**
-- @file Shader.cpp
-- @brief Implementacja metod klasy Shader.
-- @date 2026-11-23
-- @author Szymon Pawełczyk (39101)
+ * @file Shader.cpp
+ * @brief Implementacja metod klasy Shader.
+ * @date 2026-11-23
+ * @author Szymon Pawełczyk (39101)
  */
 
 #include "Shader.h"

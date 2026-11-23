@@ -12,8 +12,8 @@
 #include "MenuRenderer.h"
 
 /**
-- @enum GameState
-- @brief Określa aktualny stan działania aplikacji.
+ * @enum GameState
+ * @brief Określa aktualny stan działania aplikacji.
  */
 enum class GameState {
     MENU,    ///< Ekran menu głównego z wyborem opcji Start / Exit.
@@ -21,8 +21,8 @@ enum class GameState {
 };
 
 /**
-- @enum MenuOption
-- @brief Dostępne opcje w menu głównym.
+ * @enum MenuOption
+ * @brief Dostępne opcje w menu głównym.
  */
 enum class MenuOption {
     START = 0, ///< Rozpoczęcie nowej gry.
@@ -49,8 +49,8 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 }
 
 /**
-- @brief Obsługuje nawigację w menu głównym za pomocą klawiatury.
-- @param window Wskaźnik na aktywne okno GLFW.
+ * @brief Obsługuje nawigację w menu głównym za pomocą klawiatury.
+ * @param window Wskaźnik na aktywne okno GLFW.
  */
 void process_menu_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
@@ -89,8 +89,8 @@ void process_menu_input(GLFWwindow* window) {
 }
 
 /**
-- @brief Obsługuje wejście z klawiatury w zależności od aktualnego stanu gry.
-- @param window Wskaźnik na aktywne okno GLFW.
+ * @brief Obsługuje wejście z klawiatury w zależności od aktualnego stanu gry.
+ * @param window Wskaźnik na aktywne okno GLFW.
  */
 void process_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
@@ -135,16 +135,22 @@ int main() {
 
     std::cout << "[MENU] Wybrano: START (uzyj strzalek W/S lub Gora/Dol oraz Enter)\n";
 
-    MenuRenderer menu_renderer;
-    
+    MenuRenderer menu_renderer("assets/fonts/GasoekOne-Regular.ttf");
+
     while (!glfwWindowShouldClose(window)) {
         process_input(window);
+
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(window, &width, &height);
 
         if (current_state == GameState::MENU) {
             // Tło dla menu
             glClearColor(0.08f, 0.10f, 0.18f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
-            menu_renderer.render(static_cast<int>(selected_option));
+            if (width > 0 && height > 0) {
+                menu_renderer.render(static_cast<int>(selected_option), width, height);
+            }
         } else {
             // Tło dla gry
             glClearColor(0.1f, 0.2f, 0.25f, 1.0f);

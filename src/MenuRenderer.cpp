@@ -34,18 +34,20 @@ namespace {
     )";
 }
 
-MenuRenderer::MenuRenderer() : vao_(0), vbo_(0), shader_(nullptr) {
+MenuRenderer::MenuRenderer(const std::string& font_path)
+    : vao_(0), vbo_(0), shader_(nullptr), text_renderer_(nullptr) {
     shader_ = new Shader(kVertexShaderSrc, kFragmentShaderSrc);
+    text_renderer_ = new TextRenderer(font_path, 36.0f);
 
-    // Jednostkowy kwadrat wyśrodkowany w (0,0) o wymiarach 1x1 (od -0.5 do 0.5)
+    // Jednostkowy kwadrat wyśrodkowany w (0,0) o wymiarach 1x1
     float vertices[] = {
-        -0.5f,  0.5f, // Lewy górny
-        -0.5f, -0.5f, // Lewy dolny
-         0.5f, -0.5f, // Prawy dolny
+        -0.5f,  0.5f,
+        -0.5f, -0.5f,
+         0.5f, -0.5f,
 
-        -0.5f,  0.5f, // Lewy górny
-         0.5f, -0.5f, // Prawy dolny
-         0.5f,  0.5f  // Prawy górny
+        -0.5f,  0.5f,
+         0.5f, -0.5f,
+         0.5f,  0.5f
     };
 
     glGenVertexArrays(1, &vao_);
@@ -63,22 +65,37 @@ MenuRenderer::MenuRenderer() : vao_(0), vbo_(0), shader_(nullptr) {
 }
 
 MenuRenderer::~MenuRenderer() {
+    delete text_renderer_;
     delete shader_;
     glDeleteVertexArrays(1, &vao_);
     glDeleteBuffers(1, &vbo_);
 }
 
-void MenuRenderer::render(int selected_index) const {
+void MenuRenderer::render(int selected_index, int window_width, int window_height) const {
+    // 1. Rysowanie prostokątnych przycisków
     shader_->use();
     glBindVertexArray(vao_);
 
-    // Przycisk 1: START (górny)
-    draw_button(0.0f, 0.2f, 0.6f, 0.22f, selected_index == 0);
+    bool start_active = (selected_index == 0);
+    bool exit_active = (selected_index == 1);
 
-    // Przycisk 2: EXIT (dolny)
-    draw_button(0.0f, -0.2f, 0.6f, 0.22f, selected_index == 1);
+    draw_button(0.0f, 0.2f, 0.6f, 0.22f, start_active);
+    draw_button(0.0f, -0.2f, 0.6f, 0.22f, exit_active);
 
     glBindVertexArray(0);
+
+    // 2. Rysowanie napisów na przyciskach (ciemny tekst na żółtym tle, jasny na niebieskim)
+    if (start_active) {
+        text_renderer_->render_text_centered("Start", 0.0f, 0.2f, window_width, window_height, 0.08f, 0.10f, 0.18f);
+    } else {
+        text_renderer_->render_text_centered("Start", 0.0f, 0.2f, window_width, window_height, 0.95f, 0.95f, 0.98f);
+    }
+
+    if (exit_active) {
+        text_renderer_->render_text_centered("Exit", 0.0f, -0.2f, window_width, window_height, 0.08f, 0.10f, 0.18f);
+    } else {
+        text_renderer_->render_text_centered("Exit", 0.0f, -0.2f, window_width, window_height, 0.95f, 0.95f, 0.98f);
+    }
 }
 
 void MenuRenderer::draw_button(float offset_x, float offset_y, float width, float height, bool is_active) const {
@@ -86,10 +103,8 @@ void MenuRenderer::draw_button(float offset_x, float offset_y, float width, floa
     shader_->set_vec2("uScale", width, height);
 
     if (is_active) {
-        // Żółty kolor dla aktywnej opcji
         shader_->set_vec3("uColor", 1.0f, 0.85f, 0.1f);
     } else {
-        // Stonowany niebieski dla nieaktywnej opcji
         shader_->set_vec3("uColor", 0.18f, 0.28f, 0.48f);
     }
 

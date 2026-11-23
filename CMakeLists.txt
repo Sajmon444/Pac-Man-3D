@@ -12,11 +12,13 @@ find_package(glfw3 3.3 REQUIRED)
 add_executable(${PROJECT_NAME}
         src/main.cpp
         src/glad.c
-        src/glad.c
         src/Shader.cpp
         src/Shader.h
         src/MenuRenderer.cpp
         src/MenuRenderer.h
+        src/stb_truetype.h
+        src/TextRenderer.cpp
+        src/TextRenderer.h
 )
 
 # Ścieżka do nagłówków GLAD (folder include/glad/glad.h)
@@ -27,4 +29,11 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
         OpenGL::GL
         glfw
         ${CMAKE_DL_LIBS}
+)
+
+# Kopiowanie zasobów (czcionek) do katalogu wynikowego obok pliku wykonywalnego
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/assets
+        $<TARGET_FILE_DIR:${PROJECT_NAME}>/assets
 )
