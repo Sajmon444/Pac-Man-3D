@@ -1,0 +1,37 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build Pac-Man 3D",
+            "type": "shell",
+            "command": "${workspaceFolder}\\.vscode\\build.bat",
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "shell": {
+                    "executable": "cmd.exe",
+                    "args": ["/d", "/c"]
+                }
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$msCompile"]
+        },
+        {
+            "label": "Build & Run Pac-Man 3D",
+            "type": "shell",
+            "command": "${workspaceFolder}\\.vscode\\build.bat",
+            "args": ["run"],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "shell": {
+                    "executable": "cmd.exe",
+                    "args": ["/d", "/c"]
+                }
+            },
+            "group": "build",
+            "problemMatcher": ["$msCompile"]
+        }
+    ]
+}

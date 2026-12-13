@@ -1,0 +1,584 @@
+/**
+ * @file MazeScene.cpp
+ * @brief Implementacja sceny 3D z labiryntem, duszkami w zagrodzie i kamerą zza pleców Pac-Mana.
+ * @date 2026-12-03
+ */
+
+#include "MazeScene.h"
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <unordered_map>
+
+namespace {
+    constexpr float kPi = 3.14159265358979323846f;
+    constexpr float kFloorY = -1.0f;
+
+    constexpr float kPacmanStartX = 0.0f;
+    constexpr float kPacmanStartZ = -4.0f;
+    constexpr float kPacmanRadius = 0.72f;
+    constexpr float kPacmanSpeed = 8.5f;
+    constexpr float kTurnSpeedRad = 2.4f;
+
+    // Kamera zza pleców
+    constexpr float kDefaultCamYawRad = 0.0f;
+    constexpr float kDefaultCamPitchDeg = 18.0f;
+    constexpr float kDefaultCamDistance = 3.6f;
+
+    struct Vec3 {
+        float x, y, z;
+    };
+
+    struct MaterialColor {
+        float dr = 0.2f, dg = 0.2f, db = 0.2f;
+        float er = 0.0f, eg = 0.0f, eb = 0.0f;
+    };
+
+    Vec3 vec_sub(const Vec3& a, const Vec3& b) {
+        return { a.x - b.x, a.y - b.y, a.z - b.z };
+    }
+
+    Vec3 vec_cross(const Vec3& a, const Vec3& b) {
+        return {
+            a.y * b.z - a.z * b.y,
+            a.z * b.x - a.x * b.z,
+            a.x * b.y - a.y * b.x
+        };
+    }
+
+    float vec_dot(const Vec3& a, const Vec3& b) {
+        return a.x * b.x + a.y * b.y + a.z * b.z;
+    }
+
+    Vec3 vec_normalize(const Vec3& v) {
+        float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        if (len < 1e-6f) {
+            return { 0.0f, 1.0f, 0.0f };
+        }
+        return { v.x / len, v.y / len, v.z / len };
+    }
+
+    void make_identity(float* out) {
+        std::fill(out, out + 16, 0.0f);
+        out[0] = out[5] = out[10] = out[15] = 1.0f;
+    }
+
+    void make_transform_y(float tx, float ty, float tz, float yaw_rad, float* out) {
+        make_identity(out);
+        float c = std::cos(yaw_rad);
+        float s = std::sin(yaw_rad);
+        out[0] = c;
+        out[2] = -s;
+        out[8] = s;
+        out[10] = c;
+        out[12] = tx;
+        out[13] = ty;
+        out[14] = tz;
+    }
+
+    void make_perspective(float fov_rad, float aspect, float z_near, float z_far, float* out) {
+        std::fill(out, out + 16, 0.0f);
+        float tan_half = std::tan(fov_rad * 0.5f);
+        out[0] = 1.0f / (aspect * tan_half);
+        out[5] = 1.0f / tan_half;
+        out[10] = -(z_far + z_near) / (z_far - z_near);
+        out[11] = -1.0f;
+        out[14] = -(2.0f * z_far * z_near) / (z_far - z_near);
+    }
+
+    void make_look_at(const Vec3& eye, const Vec3& target, const Vec3& up, float* out) {
+        Vec3 f = vec_normalize(vec_sub(target, eye));
+        Vec3 s = vec_normalize(vec_cross(f, up));
+        Vec3 u = vec_cross(s, f);
+
+        out[0] = s.x;  out[4] = s.y;  out[8]  = s.z;  out[12] = -vec_dot(s, eye);
+        out[1] = u.x;  out[5] = u.y;  out[9]  = u.z;  out[13] = -vec_dot(u, eye);
+        out[2] = -f.x; out[6] = -f.y; out[10] = -f.z; out[14] = vec_dot(f, eye);
+        out[3] = 0.0f; out[7] = 0.0f; out[11] = 0.0f; out[15] = 1.0f;
+    }
+
+    int parse_obj_vertex_index(const std::string& token, int num_positions) {
+        size_t slash = token.find('/');
+        int idx = std::stoi(slash == std::string::npos ? token : token.substr(0, slash));
+        if (idx < 0) {
+            return num_positions + idx;
+        }
+        return idx - 1;
+    }
+
+    std::string directory_of(const std::string& path) {
+        size_t pos = path.find_last_of("/\\");
+        return (pos == std::string::npos) ? "" : path.substr(0, pos + 1);
+    }
+
+    std::unordered_map<std::string, MaterialColor> load_mtl(const std::string& mtl_path) {
+        std::unordered_map<std::string, MaterialColor> materials;
+        std::ifstream file(mtl_path);
+        if (!file) {
+            return materials;
+        }
+
+        std::string current_name;
+        std::string line;
+        while (std::getline(file, line)) {
+            std::istringstream iss(line);
+            std::string key;
+            if (!(iss >> key)) {
+                continue;
+            }
+            if (key == "newmtl") {
+                iss >> current_name;
+                materials[current_name] = MaterialColor{};
+            } else if (key == "Kd" && !current_name.empty()) {
+                iss >> materials[current_name].dr >> materials[current_name].dg >> materials[current_name].db;
+            } else if (key == "Ke" && !current_name.empty()) {
+                iss >> materials[current_name].er >> materials[current_name].eg >> materials[current_name].eb;
+            }
+        }
+        return materials;
+    }
+
+    float dist_sq_point_segment_2d(float px, float pz, float ax, float az, float bx, float bz) {
+        float abx = bx - ax;
+        float abz = bz - az;
+        float len_sq = abx * abx + abz * abz;
+        if (len_sq < 1e-8f) {
+            float dx = px - ax;
+            float dz = pz - az;
+            return dx * dx + dz * dz;
+        }
+        float t = ((px - ax) * abx + (pz - az) * abz) / len_sq;
+        t = std::max(0.0f, std::min(1.0f, t));
+        float cx = ax + t * abx;
+        float cz = az + t * abz;
+        float dx = px - cx;
+        float dz = pz - cz;
+        return dx * dx + dz * dz;
+    }
+
+    bool point_in_triangle_2d(float px, float pz, float ax, float az, float bx, float bz, float cx, float cz) {
+        float d1 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz);
+        float d2 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz);
+        float d3 = (px - ax) * (cz - az) - (cx - ax) * (pz - az);
+        bool has_neg = (d1 < 0.0f) || (d2 < 0.0f) || (d3 < 0.0f);
+        bool has_pos = (d1 > 0.0f) || (d2 > 0.0f) || (d3 > 0.0f);
+        return !(has_neg && has_pos);
+    }
+
+    bool circle_intersects_triangle_2d(float px, float pz, float r, float ax, float az, float bx, float bz, float cx, float cz) {
+        float min_x = std::min({ ax, bx, cx }) - r;
+        float max_x = std::max({ ax, bx, cx }) + r;
+        float min_z = std::min({ az, bz, cz }) - r;
+        float max_z = std::max({ az, bz, cz }) + r;
+        if (px < min_x || px > max_x || pz < min_z || pz > max_z) {
+            return false;
+        }
+        if (point_in_triangle_2d(px, pz, ax, az, bx, bz, cx, cz)) {
+            return true;
+        }
+        float r_sq = r * r;
+        return dist_sq_point_segment_2d(px, pz, ax, az, bx, bz) <= r_sq ||
+               dist_sq_point_segment_2d(px, pz, bx, bz, cx, cz) <= r_sq ||
+               dist_sq_point_segment_2d(px, pz, cx, cz, ax, az) <= r_sq;
+    }
+
+    const char* kSceneVertexShaderSrc = R"(
+        #version 330 core
+        layout (location = 0) in vec3 aPos;
+        layout (location = 1) in vec3 aNormal;
+        layout (location = 2) in vec3 aDiffuse;
+        layout (location = 3) in vec3 aEmissive;
+
+        uniform mat4 uModel;
+        uniform mat4 uView;
+        uniform mat4 uProj;
+
+        out vec3 vFragPos;
+        out vec3 vNormal;
+        out vec3 vDiffuse;
+        out vec3 vEmissive;
+
+        void main() {
+            vec4 worldPos = uModel * vec4(aPos, 1.0);
+            vFragPos = worldPos.xyz;
+            vNormal = mat3(uModel) * aNormal;
+            vDiffuse = aDiffuse;
+            vEmissive = aEmissive;
+            gl_Position = uProj * uView * worldPos;
+        }
+    )";
+
+    const char* kSceneFragmentShaderSrc = R"(
+        #version 330 core
+        in vec3 vFragPos;
+        in vec3 vNormal;
+        in vec3 vDiffuse;
+        in vec3 vEmissive;
+
+        uniform vec3 uViewPos;
+
+        out vec4 FragColor;
+
+        void main() {
+            vec3 N = normalize(vNormal);
+            if (!gl_FrontFacing) {
+                N = -N;
+            }
+
+            vec3 V = normalize(uViewPos - vFragPos);
+            vec3 L1 = normalize(vec3(0.35, 0.90, 0.45));
+            vec3 L2 = normalize(vec3(-0.45, 0.55, -0.55));
+
+            float diff1 = max(dot(N, L1), 0.0);
+            float diff2 = max(dot(N, L2), 0.0) * 0.45;
+
+            vec3 H1 = normalize(L1 + V);
+            float spec = pow(max(dot(N, H1), 0.0), 48.0) * 0.35;
+
+            vec3 ambient = vDiffuse * 0.36;
+            vec3 lit = ambient + vDiffuse * (diff1 * 0.85 + diff2) + vec3(spec) * 0.45 + vEmissive;
+            FragColor = vec4(lit, 1.0);
+        }
+    )";
+}
+
+MazeScene::MazeScene(const std::string& models_dir)
+    : shader_(nullptr),
+      pacman_x_(kPacmanStartX),
+      pacman_z_(kPacmanStartZ),
+      pacman_yaw_rad_(kDefaultCamYawRad),
+      elapsed_time_(0.0f),
+      cam_yaw_rad_(kDefaultCamYawRad),
+      cam_pitch_deg_(kDefaultCamPitchDeg),
+      cam_distance_(kDefaultCamDistance),
+      dragging_(false),
+      last_mouse_x_(0.0),
+      last_mouse_y_(0.0) {
+    shader_ = new Shader(kSceneVertexShaderSrc, kSceneFragmentShaderSrc);
+
+    const std::string base = (!models_dir.empty() && (models_dir.back() == '/' || models_dir.back() == '\\'))
+        ? models_dir
+        : models_dir + "/";
+
+    load_obj_mesh(base + "maze.obj", maze_mesh_, true);
+    load_obj_mesh(base + "pacman.obj", pacman_mesh_, false);
+
+    // 4 duszki w środkowej zagrodzie (X: [-3, 3], Z: [-1, 1]) stojące na podłodze Y = -1.0
+    const char* ghost_files[4] = { "ghost_r.obj", "ghost_b.obj", "ghost_g.obj", "ghost_y.obj" };
+    const float ghost_x[4] = { -2.10f, -0.70f, 0.70f, 2.10f };
+    for (int i = 0; i < 4; ++i) {
+        load_obj_mesh(base + ghost_files[i], ghosts_[i].mesh, false);
+        ghosts_[i].x = ghost_x[i];
+        ghosts_[i].z = 0.0f;
+        ghosts_[i].phase = static_cast<float>(i) * 1.4f;
+    }
+
+    // Zamknięcie bramki zagrody przed Pac-Manem (X in [-1, 1], Z in [-3, -1])
+    wall_colliders_.push_back({ -1.0f, -3.0f, 1.0f, -3.0f, 1.0f, -1.0f });
+    wall_colliders_.push_back({ -1.0f, -3.0f, 1.0f, -1.0f, -1.0f, -1.0f });
+}
+
+MazeScene::~MazeScene() {
+    delete shader_;
+    destroy_mesh(maze_mesh_);
+    destroy_mesh(pacman_mesh_);
+    for (auto& g : ghosts_) {
+        destroy_mesh(g.mesh);
+    }
+}
+
+void MazeScene::destroy_mesh(MeshGPU& mesh) const {
+    if (mesh.vao != 0) {
+        glDeleteVertexArrays(1, &mesh.vao);
+        mesh.vao = 0;
+    }
+    if (mesh.vbo != 0) {
+        glDeleteBuffers(1, &mesh.vbo);
+        mesh.vbo = 0;
+    }
+    mesh.vertex_count = 0;
+}
+
+bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bool collect_wall_colliders) {
+    std::ifstream file(obj_path);
+    if (!file) {
+        std::cerr << "Nie udało się otworzyć modelu: " << obj_path << "\n";
+        return false;
+    }
+
+    std::vector<Vec3> positions;
+    std::vector<Vertex> vertices;
+    std::unordered_map<std::string, MaterialColor> materials;
+    MaterialColor active_mat;
+    std::string active_object;
+
+    std::string base_dir = directory_of(obj_path);
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream iss(line);
+        std::string key;
+        if (!(iss >> key)) {
+            continue;
+        }
+        if (key == "mtllib") {
+            std::string mtl_name;
+            if (iss >> mtl_name) {
+                materials = load_mtl(base_dir + mtl_name);
+            }
+        } else if (key == "o") {
+            iss >> active_object;
+        } else if (key == "usemtl") {
+            std::string mat_name;
+            if (iss >> mat_name) {
+                auto it = materials.find(mat_name);
+                if (it != materials.end()) {
+                    active_mat = it->second;
+                }
+            }
+        } else if (key == "v") {
+            Vec3 p{};
+            iss >> p.x >> p.y >> p.z;
+            positions.push_back(p);
+        } else if (key == "f") {
+            std::vector<int> face_indices;
+            std::string tok;
+            while (iss >> tok) {
+                face_indices.push_back(parse_obj_vertex_index(tok, static_cast<int>(positions.size())));
+            }
+            for (size_t i = 1; i + 1 < face_indices.size(); ++i) {
+                const Vec3& p0 = positions[face_indices[0]];
+                const Vec3& p1 = positions[face_indices[i]];
+                const Vec3& p2 = positions[face_indices[i + 1]];
+                Vec3 n = vec_normalize(vec_cross(vec_sub(p1, p0), vec_sub(p2, p0)));
+
+                vertices.push_back({ p0.x, p0.y, p0.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
+                vertices.push_back({ p1.x, p1.y, p1.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
+                vertices.push_back({ p2.x, p2.y, p2.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
+
+                // Górne ściany korpusu labiryntu (y > 1.0) wyznaczają strefy kolizji 2D
+                if (collect_wall_colliders && active_object == "MazeBody" &&
+                    p0.y > 1.0f && p1.y > 1.0f && p2.y > 1.0f) {
+                    wall_colliders_.push_back({ p0.x, p0.z, p1.x, p1.z, p2.x, p2.z });
+                }
+            }
+        }
+    }
+
+    if (vertices.empty()) {
+        std::cerr << "Model nie zawiera żadnych trójkątów: " << obj_path << "\n";
+        return false;
+    }
+
+    out_mesh.vertex_count = static_cast<int>(vertices.size());
+    glGenVertexArrays(1, &out_mesh.vao);
+    glGenBuffers(1, &out_mesh.vbo);
+
+    glBindVertexArray(out_mesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, out_mesh.vbo);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
+
+    constexpr GLsizei stride = sizeof(Vertex);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(6 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(9 * sizeof(float)));
+    glEnableVertexAttribArray(3);
+
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
+    std::cout << "[SCENA] Wczytano model (" << out_mesh.vertex_count / 3 << " trojkatow): " << obj_path << "\n";
+    return true;
+}
+
+bool MazeScene::collides_with_walls(float x, float z, float radius) const {
+    if (x - radius < -18.0f || x + radius > 18.0f || z - radius < -19.0f || z + radius > 20.0f) {
+        return true;
+    }
+
+    for (const auto& tri : wall_colliders_) {
+        if (circle_intersects_triangle_2d(x, z, radius, tri.ax, tri.az, tri.bx, tri.bz, tri.cx, tri.cz)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MazeScene::reset_scene() {
+    pacman_x_ = kPacmanStartX;
+    pacman_z_ = kPacmanStartZ;
+    pacman_yaw_rad_ = kDefaultCamYawRad;
+    cam_yaw_rad_ = kDefaultCamYawRad;
+    cam_pitch_deg_ = kDefaultCamPitchDeg;
+    cam_distance_ = kDefaultCamDistance;
+}
+
+void MazeScene::update(float delta_time, GLFWwindow* window) {
+    elapsed_time_ += delta_time;
+
+    // Obrót kamery i Pac-Mana klawiszami A/D lub strzałkami Lewo/Prawo
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) {
+        cam_yaw_rad_ += kTurnSpeedRad * delta_time;
+    }
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) {
+        cam_yaw_rad_ -= kTurnSpeedRad * delta_time;
+    }
+    pacman_yaw_rad_ = cam_yaw_rad_;
+
+    float fwd_x = std::sin(cam_yaw_rad_);
+    float fwd_z = std::cos(cam_yaw_rad_);
+    float move_dir = 0.0f;
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) {
+        move_dir += 1.0f;
+    }
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) {
+        move_dir -= 1.0f;
+    }
+
+    // Opcjonalne przesunięcie na boki (strafe) klawiszami Q/E
+    float strafe_dir = 0.0f;
+    if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) {
+        strafe_dir += 1.0f;
+    }
+    if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) {
+        strafe_dir -= 1.0f;
+    }
+
+    if (move_dir != 0.0f || strafe_dir != 0.0f) {
+        float vx = fwd_x * move_dir + fwd_z * strafe_dir;
+        float vz = fwd_z * move_dir - fwd_x * strafe_dir;
+        float len = std::sqrt(vx * vx + vz * vz);
+        if (len > 1e-5f) {
+            vx /= len;
+            vz /= len;
+
+            float step_x = vx * kPacmanSpeed * delta_time;
+            float step_z = vz * kPacmanSpeed * delta_time;
+
+            if (!collides_with_walls(pacman_x_ + step_x, pacman_z_, kPacmanRadius)) {
+                pacman_x_ += step_x;
+            }
+            if (!collides_with_walls(pacman_x_, pacman_z_ + step_z, kPacmanRadius)) {
+                pacman_z_ += step_z;
+            }
+        }
+    }
+
+    if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) {
+        reset_scene();
+    }
+}
+
+void MazeScene::on_mouse_button(int button, int action) {
+    if (button == GLFW_MOUSE_BUTTON_LEFT) {
+        dragging_ = (action == GLFW_PRESS);
+    }
+}
+
+void MazeScene::on_cursor_pos(double xpos, double ypos) {
+    if (dragging_) {
+        double dx = xpos - last_mouse_x_;
+        double dy = ypos - last_mouse_y_;
+        cam_yaw_rad_ -= static_cast<float>(dx) * 0.006f;
+        cam_pitch_deg_ = std::max(5.0f, std::min(55.0f, cam_pitch_deg_ + static_cast<float>(dy) * 0.25f));
+    }
+    last_mouse_x_ = xpos;
+    last_mouse_y_ = ypos;
+}
+
+void MazeScene::on_scroll(double yoffset) {
+    cam_distance_ = std::max(2.0f, std::min(14.0f, cam_distance_ - static_cast<float>(yoffset) * 0.5f));
+}
+
+void MazeScene::render(int window_width, int window_height) const {
+    if (maze_mesh_.vao == 0 || window_width <= 0 || window_height <= 0) {
+        return;
+    }
+
+    // Docelowa pozycja kamery za plecami Pac-Mana (wewnątrz korytarza labiryntu)
+    float pitch = cam_pitch_deg_ * kPi / 180.0f;
+    float horiz_dist = cam_distance_ * std::cos(pitch);
+    float vert_offset = cam_distance_ * std::sin(pitch);
+
+    float fwd_x = std::sin(cam_yaw_rad_);
+    float fwd_z = std::cos(cam_yaw_rad_);
+
+    float desired_eye_x = pacman_x_ - fwd_x * horiz_dist;
+    float desired_eye_z = pacman_z_ - fwd_z * horiz_dist;
+
+    // Zabezpieczenie przed wejściem kamery w ścianę za plecami Pac-Mana (spring-arm)
+    float safe_t = 0.0f;
+    constexpr int kRaySteps = 24;
+    for (int i = 1; i <= kRaySteps; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(kRaySteps);
+        float test_x = pacman_x_ + (desired_eye_x - pacman_x_) * t;
+        float test_z = pacman_z_ + (desired_eye_z - pacman_z_) * t;
+        if (collides_with_walls(test_x, test_z, 0.22f)) {
+            break;
+        }
+        safe_t = t;
+    }
+    safe_t = std::max(0.22f, safe_t);
+
+    float eye_x = pacman_x_ + (desired_eye_x - pacman_x_) * safe_t;
+    float eye_z = pacman_z_ + (desired_eye_z - pacman_z_) * safe_t;
+    // Gdy ściana jest tuż za Pac-Manem, lekko unosimy kamerę ponad jego głowę
+    float eye_y = (kFloorY + 0.65f) + vert_offset * safe_t + (1.0f - safe_t) * 0.75f;
+
+    Vec3 eye{ eye_x, eye_y, eye_z };
+    // Punkt obserwacji lekko przed Pac-Manem, żeby było widać korytarz przed nim
+    Vec3 target{
+        pacman_x_ + fwd_x * 2.2f,
+        kFloorY + 0.75f,
+        pacman_z_ + fwd_z * 2.2f
+    };
+    Vec3 up{ 0.0f, 1.0f, 0.0f };
+
+    float view[16];
+    float proj[16];
+    float model[16];
+    make_look_at(eye, target, up, view);
+    float aspect = static_cast<float>(window_width) / static_cast<float>(window_height);
+    make_perspective(60.0f * kPi / 180.0f, aspect, 0.1f, 300.0f, proj);
+
+    glEnable(GL_DEPTH_TEST);
+    shader_->use();
+    shader_->set_mat4("uView", view);
+    shader_->set_mat4("uProj", proj);
+    shader_->set_vec3("uViewPos", eye.x, eye.y, eye.z);
+
+    // 1. Nieruchomy labirynt
+    make_identity(model);
+    shader_->set_mat4("uModel", model);
+    glBindVertexArray(maze_mesh_.vao);
+    glDrawArrays(GL_TRIANGLES, 0, maze_mesh_.vertex_count);
+
+    // 2. Ruchomy Pac-Man na podłodze labiryntu
+    if (pacman_mesh_.vao != 0) {
+        make_transform_y(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, model);
+        shader_->set_mat4("uModel", model);
+        glBindVertexArray(pacman_mesh_.vao);
+        glDrawArrays(GL_TRIANGLES, 0, pacman_mesh_.vertex_count);
+    }
+
+    // 3. Duszki w początkowej zagrodzie w środku labiryntu
+    for (const auto& g : ghosts_) {
+        if (g.mesh.vao != 0) {
+            float bob = (std::sin(elapsed_time_ * 3.0f + g.phase) + 1.0f) * 0.04f;
+            make_transform_y(g.x, kFloorY + bob, g.z, 0.0f, model);
+            shader_->set_mat4("uModel", model);
+            glBindVertexArray(g.mesh.vao);
+            glDrawArrays(GL_TRIANGLES, 0, g.mesh.vertex_count);
+        }
+    }
+
+    glBindVertexArray(0);
+    glDisable(GL_DEPTH_TEST);
+}

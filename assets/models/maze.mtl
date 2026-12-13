@@ -1,0 +1,151 @@
+# MTL file - created by a modified js OBJExporter
+
+newmtl Material.005
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0 0 0
+Ke 0 0 0
+
+newmtl Material.001
+Tr 0.0000
+illum 1
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.9063331894136457 0.9063331894136457 0.9063331894136457
+Ke 0 0 0
+
+newmtl Material.006
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.07220412538206814 0.06726408127495054 0.3544255070923649
+Ke 0.1116725620472564 0.2738783051598521 0.9999999999999999
+
+newmtl Duszek_R
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.5507882365202574 0.0708877827021275 0
+Ke 0 0 0
+
+newmtl Duszek_B
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0 0.22287017854282604 0.5507873250377494
+Ke 0 0 0
+
+newmtl Duszek_G
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0 0.5507873250377494 0.08924648352829248
+Ke 0 0 0
+
+newmtl Duszek_Y
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.9952298345054734 0.9574297848174601 0
+Ke 0 0 0
+
+newmtl Duszek_Uciekający
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.052525724886731774 0 0.5507907146036201
+Ke 0 0 0
+
+newmtl ryjek_duszka_uciekającego
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.5507897176752379 0.5220561305273471 0
+Ke 0 0 0
+
+newmtl Material.003
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.9063369198075238 0.8440111444787601 0
+Ke 0 0 0
+
+newmtl Material.004
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.9063369198075238 0.30778294759134917 0.429206454147282
+Ke 0 0 0
+
+newmtl Material.002
+Tr 0.0000
+illum 1
+Pr 0.5
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0 0 0
+Ke 0 0 0
+
+newmtl Material
+Tr 0.0000
+illum 1
+Pm 0.443452388048172
+Pr 0.1845238208770752
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.9999999999999999 0.9356048583892022 0
+Ke 0 0 0
+
+newmtl Wiśnie
+Tr 0.0000
+illum 1
+Pr 0.026785701513290405
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0.48967325679568713 0 0.013352966797538102
+Ke 0 0 0
+
+newmtl znajdźka
+Tr 0.0000
+illum 1
+Pr 1
+Pds 1
+Pl 1
+Ka 1 1 1
+Kd 0 0 0
+Ke 0.9999999999999999 0.9802464925441611 0
