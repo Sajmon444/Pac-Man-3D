@@ -20,7 +20,8 @@ namespace {
 
     constexpr float kPacmanStartX = 0.0f;
     constexpr float kPacmanStartZ = -4.0f;
-    constexpr float kPacmanRadius = 0.72f;
+    constexpr float kPacmanScale = 1.24f;  ///< Skala modelu Pac-Mana dopasowana do korytarzy o szerokości 2.0.
+    constexpr float kPacmanRadius = 0.95f; ///< Promień kolizji dopasowany do przeskalowanego Pac-Mana.
     constexpr float kPacmanSpeed = 8.5f;
     constexpr float kTurnSpeedRad = 2.4f;
     constexpr float kPacmanJawHingeY = 0.797f;
@@ -75,12 +76,18 @@ namespace {
         out[0] = out[5] = out[10] = out[15] = 1.0f;
     }
 
-    void make_transform_y(float tx, float ty, float tz, float yaw_rad, float* out) {
+    /**
+     * @brief Buduje macierz transformacji z przesunięciem, obrotem wokół osi Y oraz jednolitą skalą.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void make_transform_y(float tx, float ty, float tz, float yaw_rad, float* out, float scale = 1.0f) {
         make_identity(out);
-        float c = std::cos(yaw_rad);
-        float s = std::sin(yaw_rad);
+        float c = std::cos(yaw_rad) * scale;
+        float s = std::sin(yaw_rad) * scale;
         out[0] = c;
         out[2] = -s;
+        out[5] = scale;
         out[8] = s;
         out[10] = c;
         out[12] = tx;
@@ -135,7 +142,7 @@ namespace {
     }
 
     /**
-     * @brief Wyznacza macierz modelu dla szczęki Pac-Mana obracanej wokół zawiasu Y przed transformacją świata.
+     * @brief Wyznacza macierz modelu dla szczęki Pac-Mana obracanej wokół zawiasu Y przed skalowaniem i transformacją świata.
      * @author Szymon Pawełczyk (39101)
      * @date 2026-12-20
      */
@@ -144,6 +151,7 @@ namespace {
         float ty,
         float tz,
         float yaw_rad,
+        float scale,
         float hinge_y,
         float jaw_pitch_rad,
         float* out) {
@@ -153,7 +161,7 @@ namespace {
         float from_hinge[16];
         float tmp[16];
 
-        make_transform_y(tx, ty, tz, yaw_rad, world);
+        make_transform_y(tx, ty, tz, yaw_rad, world, scale);
         make_translation(0.0f, -hinge_y, 0.0f, to_hinge);
         make_rotation_x(jaw_pitch_rad, rot_x);
         make_translation(0.0f, hinge_y, 0.0f, from_hinge);
@@ -892,19 +900,19 @@ void MazeScene::render(int window_width, int window_height) const {
     // 2. Ruchomy i animowany Pac-Man na podłodze labiryntu
     const float mouth_open_rad = 0.5f * (1.0f - std::cos(pacman_chomp_phase_)) * kPacmanMaxMouthAngleRad;
     if (pacman_body_mesh_.vao != 0) {
-        make_transform_y(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, model);
+        make_transform_y(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, model, kPacmanScale);
         shader_->set_mat4("uModel", model);
         glBindVertexArray(pacman_body_mesh_.vao);
         glDrawArrays(GL_TRIANGLES, 0, pacman_body_mesh_.vertex_count);
     }
     if (pacman_upper_jaw_mesh_.vao != 0) {
-        make_pacman_jaw_transform(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, kPacmanJawHingeY, -mouth_open_rad, model);
+        make_pacman_jaw_transform(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, kPacmanScale, kPacmanJawHingeY, -mouth_open_rad, model);
         shader_->set_mat4("uModel", model);
         glBindVertexArray(pacman_upper_jaw_mesh_.vao);
         glDrawArrays(GL_TRIANGLES, 0, pacman_upper_jaw_mesh_.vertex_count);
     }
     if (pacman_lower_jaw_mesh_.vao != 0) {
-        make_pacman_jaw_transform(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, kPacmanJawHingeY, mouth_open_rad, model);
+        make_pacman_jaw_transform(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, kPacmanScale, kPacmanJawHingeY, mouth_open_rad, model);
         shader_->set_mat4("uModel", model);
         glBindVertexArray(pacman_lower_jaw_mesh_.vao);
         glDrawArrays(GL_TRIANGLES, 0, pacman_lower_jaw_mesh_.vertex_count);
