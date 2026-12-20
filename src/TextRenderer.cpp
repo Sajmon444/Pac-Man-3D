@@ -102,7 +102,12 @@ TextRenderer::~TextRenderer() {
     glDeleteBuffers(1, &vbo_);
 }
 
-void TextRenderer::render_text_centered(const std::string& text, float center_x, float center_y, int window_width, int window_height, float r, float g, float b) const {
+/**
+ * @brief Renderuje tekst wyśrodkowany w NDC z obsługą skalowania rozmiaru czcionki.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void TextRenderer::render_text_centered(const std::string& text, float center_x, float center_y, int window_width, int window_height, float r, float g, float b, float scale) const {
 
     if (texture_id_ == 0 || text.empty()) {
         return;
@@ -117,11 +122,11 @@ void TextRenderer::render_text_centered(const std::string& text, float center_x,
             stbtt_GetBakedQuad(char_data_, 512, 512, c - 32, &temp_x, &temp_y, &q, 1);
         }
     }
-    float text_width_px = temp_x;
+    float text_width_px = temp_x * scale;
 
     // 2. Przeliczenie środka z NDC (-1..1) na piksele ekranu
     float start_x_px = (center_x + 1.0f) * 0.5f * window_width - (text_width_px * 0.5f);
-    float start_y_px = (1.0f - center_y) * 0.5f * window_height + 10.0f; // lekka korekta linii bazowej
+    float start_y_px = (1.0f - center_y) * 0.5f * window_height + 10.0f * scale;
 
     // Włączenie mieszania kolorów (przezroczystość wokół liter)
     glEnable(GL_BLEND);
@@ -134,19 +139,26 @@ void TextRenderer::render_text_centered(const std::string& text, float center_x,
     glBindVertexArray(vao_);
 
     // 3. Renderowanie każdego znaku po kolei
+    float pen_x = 0.0f;
+    float pen_y = 0.0f;
     for (char c : text) {
         if (c < 32 || c >= 128) {
             continue;
         }
 
         stbtt_aligned_quad q;
-        stbtt_GetBakedQuad(char_data_, 512, 512, c - 32, &start_x_px, &start_y_px, &q, 1);
+        stbtt_GetBakedQuad(char_data_, 512, 512, c - 32, &pen_x, &pen_y, &q, 1);
+
+        const float qx0 = start_x_px + q.x0 * scale;
+        const float qy0 = start_y_px + q.y0 * scale;
+        const float qx1 = start_x_px + q.x1 * scale;
+        const float qy1 = start_y_px + q.y1 * scale;
 
         // Konwersja współrzędnych pikseli z powrotem na układ NDC OpenGL
-        float x0 = (q.x0 / window_width) * 2.0f - 1.0f;
-        float y0 = 1.0f - (q.y0 / window_height) * 2.0f;
-        float x1 = (q.x1 / window_width) * 2.0f - 1.0f;
-        float y1 = 1.0f - (q.y1 / window_height) * 2.0f;
+        float x0 = (qx0 / window_width) * 2.0f - 1.0f;
+        float y0 = 1.0f - (qy0 / window_height) * 2.0f;
+        float x1 = (qx1 / window_width) * 2.0f - 1.0f;
+        float y1 = 1.0f - (qy1 / window_height) * 2.0f;
 
         float vertices[6][4] = {
             { x0, y0, q.s0, q.t0 },

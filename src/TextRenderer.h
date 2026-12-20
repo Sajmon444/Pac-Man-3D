@@ -31,7 +31,7 @@ public:
     ~TextRenderer();
 
     /**
-     * @brief Renderuje tekst wyśrodkowany wokół podanych współrzędnych w przestrzeni NDC.
+     * @brief Renderuje tekst wyśrodkowany wokół podanych współrzędnych w przestrzeni NDC z opcjonalną skalą.
      * @param text          Ciąg znaków do wyświetlenia.
      * @param center_x      Współrzędna X środka napisu.
      * @param center_y      Współrzędna Y środka napisu.
@@ -40,8 +40,11 @@ public:
      * @param r             Składowa czerwona koloru tekstu.
      * @param g             Składowa zielona koloru tekstu.
      * @param b             Składowa niebieska koloru tekstu.
+     * @param scale         Skala rozmiaru czcionki (domyślnie 1.0f).
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
-    void render_text_centered(const std::string& text, float center_x, float center_y, int window_width, int window_height, float r, float g, float b) const;
+    void render_text_centered(const std::string& text, float center_x, float center_y, int window_width, int window_height, float r, float g, float b, float scale = 1.0f) const;
 
 private:
     unsigned int texture_id_;        ///< Identyfikator tekstury atlasu znaków w OpenGL.

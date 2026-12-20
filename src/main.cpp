@@ -9,26 +9,87 @@
 
 enum class GameState {
     MENU,
+    OPTIONS,
     PLAYING
 };
 
 
 enum class MenuOption {
     START = 0,
-    EXIT = 1
+    OPTIONS = 1,
+    EXIT = 2
+};
+
+enum class OptionsOption {
+    DISPLAY_MODE = 0,
+    BACK = 1
 };
 
 GameState current_state = GameState::MENU;
 MenuOption selected_option = MenuOption::START;
+OptionsOption selected_options_item = OptionsOption::DISPLAY_MODE;
 
 bool key_up_pressed = false;
 bool key_down_pressed = false;
+bool key_left_pressed = false;
+bool key_right_pressed = false;
 bool key_enter_pressed = false;
 bool key_escape_pressed = false;
 
+bool is_fullscreen = false;
+int saved_win_x = 100;
+int saved_win_y = 100;
+int saved_win_w = 800;
+int saved_win_h = 600;
+
+int player_lives = 3;
+int player_score = 0;
+
 MazeScene* g_maze_scene = nullptr;
 
-bool hit_test_menu_button(GLFWwindow* window, double xpos, double ypos, MenuOption& out_option) {
+struct UiRect {
+    float cx;
+    float cy;
+    float w;
+    float h;
+};
+
+/**
+ * @brief Przełącza okno aplikacji między trybem okienkowym a pełnoekranowym.
+ * @param window     Wskaźnik na okno GLFW.
+ * @param fullscreen true dla trybu pełnoekranowego, false dla trybu okienkowego.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void set_fullscreen(GLFWwindow* window, bool fullscreen) {
+    if (is_fullscreen == fullscreen) {
+        return;
+    }
+
+    if (fullscreen) {
+        glfwGetWindowPos(window, &saved_win_x, &saved_win_y);
+        glfwGetWindowSize(window, &saved_win_w, &saved_win_h);
+
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = (monitor != nullptr) ? glfwGetVideoMode(monitor) : nullptr;
+        if (monitor != nullptr && mode != nullptr) {
+            glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+            is_fullscreen = true;
+            std::cout << "[OPCJE] Tryb wyswietlania: PELNY EKRAN (" << mode->width << "x" << mode->height << ")\n";
+        }
+    } else {
+        glfwSetWindowMonitor(window, nullptr, saved_win_x, saved_win_y, saved_win_w, saved_win_h, 0);
+        is_fullscreen = false;
+        std::cout << "[OPCJE] Tryb wyswietlania: OKNO (" << saved_win_w << "x" << saved_win_h << ")\n";
+    }
+}
+
+/**
+ * @brief Sprawdza, czy pozycja kursora trafia w którykolwiek z prostokątnych przycisków UI.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+bool hit_test_rects(GLFWwindow* window, double xpos, double ypos, const UiRect* rects, int count, int& out_index) {
     int win_w = 0;
     int win_h = 0;
     glfwGetWindowSize(window, &win_w, &win_h);
@@ -36,18 +97,54 @@ bool hit_test_menu_button(GLFWwindow* window, double xpos, double ypos, MenuOpti
         return false;
     }
 
-    float ndc_x = static_cast<float>(xpos / win_w) * 2.0f - 1.0f;
-    float ndc_y = 1.0f - static_cast<float>(ypos / win_h) * 2.0f;
+    const float ndc_x = static_cast<float>(xpos / win_w) * 2.0f - 1.0f;
+    const float ndc_y = 1.0f - static_cast<float>(ypos / win_h) * 2.0f;
 
-    if (ndc_x >= -0.3f && ndc_x <= 0.3f) {
-        if (ndc_y >= 0.09f && ndc_y <= 0.31f) {
-            out_option = MenuOption::START;
+    for (int i = 0; i < count; ++i) {
+        const float half_w = rects[i].w * 0.5f;
+        const float half_h = rects[i].h * 0.5f;
+        if (ndc_x >= rects[i].cx - half_w && ndc_x <= rects[i].cx + half_w &&
+            ndc_y >= rects[i].cy - half_h && ndc_y <= rects[i].cy + half_h) {
+            out_index = i;
             return true;
         }
-        if (ndc_y >= -0.31f && ndc_y <= -0.09f) {
-            out_option = MenuOption::EXIT;
-            return true;
-        }
+    }
+    return false;
+}
+
+/**
+ * @brief Sprawdza trafienie kursora w przyciski menu głównego ("Start", "Opcje", "Exit").
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+bool hit_test_menu_button(GLFWwindow* window, double xpos, double ypos, MenuOption& out_option) {
+    static constexpr UiRect kMenuRects[3] = {
+        { 0.0f,  0.30f, 0.60f, 0.20f },
+        { 0.0f,  0.00f, 0.60f, 0.20f },
+        { 0.0f, -0.30f, 0.60f, 0.20f }
+    };
+    int idx = 0;
+    if (hit_test_rects(window, xpos, ypos, kMenuRects, 3, idx)) {
+        out_option = static_cast<MenuOption>(idx);
+        return true;
+    }
+    return false;
+}
+
+/**
+ * @brief Sprawdza trafienie kursora w przyciski ekranu opcji ("Tryb", "Powrot").
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+bool hit_test_options_button(GLFWwindow* window, double xpos, double ypos, OptionsOption& out_option) {
+    static constexpr UiRect kOptionsRects[2] = {
+        { 0.0f,  0.12f, 0.60f, 0.20f },
+        { 0.0f, -0.22f, 0.60f, 0.20f }
+    };
+    int idx = 0;
+    if (hit_test_rects(window, xpos, ypos, kOptionsRects, 2, idx)) {
+        out_option = static_cast<OptionsOption>(idx);
+        return true;
     }
     return false;
 }
@@ -60,6 +157,8 @@ bool hit_test_menu_button(GLFWwindow* window, double xpos, double ypos, MenuOpti
  */
 void start_game(GLFWwindow* window) {
     current_state = GameState::PLAYING;
+    player_lives = 3;
+    player_score = 0;
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     glfwPollEvents();
     if (g_maze_scene != nullptr) {
@@ -68,11 +167,21 @@ void start_game(GLFWwindow* window) {
     std::cout << "[STAN] Przejscie do sceny z labiryntem (PLAYING).\n";
 }
 
+/**
+ * @brief Obsługuje ruch kursora myszy w menu głównym, ekranie opcji oraz scenie 3D.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void cursor_pos_callback(GLFWwindow* window, double xpos, double ypos) {
     if (current_state == GameState::MENU) {
         MenuOption hovered = selected_option;
         if (hit_test_menu_button(window, xpos, ypos, hovered)) {
             selected_option = hovered;
+        }
+    } else if (current_state == GameState::OPTIONS) {
+        OptionsOption hovered = selected_options_item;
+        if (hit_test_options_button(window, xpos, ypos, hovered)) {
+            selected_options_item = hovered;
         }
     } else if (g_maze_scene != nullptr) {
         g_maze_scene->on_cursor_pos(xpos, ypos);
@@ -80,7 +189,7 @@ void cursor_pos_callback(GLFWwindow* window, double xpos, double ypos) {
 }
 
 /**
- * @brief Obsługuje kliknięcia myszą w menu głównym oraz przekazuje zdarzenia przycisków do sceny gry.
+ * @brief Obsługuje kliknięcia myszą w menu głównym, ekranie opcji oraz przekazuje zdarzenia przycisków do sceny gry.
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
  */
@@ -96,8 +205,26 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
                 selected_option = clicked;
                 if (clicked == MenuOption::START) {
                     start_game(window);
+                } else if (clicked == MenuOption::OPTIONS) {
+                    current_state = GameState::OPTIONS;
+                    selected_options_item = OptionsOption::DISPLAY_MODE;
                 } else if (clicked == MenuOption::EXIT) {
                     glfwSetWindowShouldClose(window, true);
+                }
+            }
+        }
+    } else if (current_state == GameState::OPTIONS) {
+        if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+            double xpos = 0.0;
+            double ypos = 0.0;
+            glfwGetCursorPos(window, &xpos, &ypos);
+            OptionsOption clicked = selected_options_item;
+            if (hit_test_options_button(window, xpos, ypos, clicked)) {
+                selected_options_item = clicked;
+                if (clicked == OptionsOption::DISPLAY_MODE) {
+                    set_fullscreen(window, !is_fullscreen);
+                } else if (clicked == OptionsOption::BACK) {
+                    current_state = GameState::MENU;
                 }
             }
         }
@@ -125,7 +252,7 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 }
 
 /**
- * @brief Obsługuje nawigację w menu głównym za pomocą klawiatury.
+ * @brief Obsługuje nawigację w menu głównym za pomocą klawiatury ("Start", "Opcje", "Exit").
  * @param window Wskaźnik na aktywne okno GLFW.
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
@@ -133,8 +260,8 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 void process_menu_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
         if (!key_up_pressed) {
-            selected_option = MenuOption::START;
-            std::cout << "[MENU] Wybrano: START\n";
+            int idx = (static_cast<int>(selected_option) + 2) % 3;
+            selected_option = static_cast<MenuOption>(idx);
             key_up_pressed = true;
         }
     } else {
@@ -143,18 +270,21 @@ void process_menu_input(GLFWwindow* window) {
 
     if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) {
         if (!key_down_pressed) {
-            selected_option = MenuOption::EXIT;
-            std::cout << "[MENU] Wybrano: EXIT\n";
+            int idx = (static_cast<int>(selected_option) + 1) % 3;
+            selected_option = static_cast<MenuOption>(idx);
             key_down_pressed = true;
         }
     } else {
         key_down_pressed = false;
     }
 
-    if (glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS) {
+    if (glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) {
         if (!key_enter_pressed) {
             if (selected_option == MenuOption::START) {
                 start_game(window);
+            } else if (selected_option == MenuOption::OPTIONS) {
+                current_state = GameState::OPTIONS;
+                selected_options_item = OptionsOption::DISPLAY_MODE;
             } else if (selected_option == MenuOption::EXIT) {
                 glfwSetWindowShouldClose(window, true);
             }
@@ -166,7 +296,69 @@ void process_menu_input(GLFWwindow* window) {
 }
 
 /**
- * @brief Obsługuje wejście z klawiatury oraz odblokowanie kursora przy powrocie do menu.
+ * @brief Obsługuje nawigację klawiaturą w menu opcji (przełączanie trybu okno/pełny ekran oraz powrót).
+ * @param window Wskaźnik na aktywne okno GLFW.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void process_options_input(GLFWwindow* window) {
+    if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
+        if (!key_up_pressed) {
+            selected_options_item = (selected_options_item == OptionsOption::DISPLAY_MODE)
+                ? OptionsOption::BACK
+                : OptionsOption::DISPLAY_MODE;
+            key_up_pressed = true;
+        }
+    } else {
+        key_up_pressed = false;
+    }
+
+    if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) {
+        if (!key_down_pressed) {
+            selected_options_item = (selected_options_item == OptionsOption::DISPLAY_MODE)
+                ? OptionsOption::BACK
+                : OptionsOption::DISPLAY_MODE;
+            key_down_pressed = true;
+        }
+    } else {
+        key_down_pressed = false;
+    }
+
+    const bool left_down = (glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS);
+    const bool right_down = (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS);
+    if (left_down) {
+        if (!key_left_pressed && selected_options_item == OptionsOption::DISPLAY_MODE) {
+            set_fullscreen(window, !is_fullscreen);
+        }
+        key_left_pressed = true;
+    } else {
+        key_left_pressed = false;
+    }
+    if (right_down) {
+        if (!key_right_pressed && selected_options_item == OptionsOption::DISPLAY_MODE) {
+            set_fullscreen(window, !is_fullscreen);
+        }
+        key_right_pressed = true;
+    } else {
+        key_right_pressed = false;
+    }
+
+    if (glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) {
+        if (!key_enter_pressed) {
+            if (selected_options_item == OptionsOption::DISPLAY_MODE) {
+                set_fullscreen(window, !is_fullscreen);
+            } else {
+                current_state = GameState::MENU;
+            }
+            key_enter_pressed = true;
+        }
+    } else {
+        key_enter_pressed = false;
+    }
+}
+
+/**
+ * @brief Obsługuje wejście z klawiatury, powrót z opcji/gry oraz odblokowanie kursora przy powrocie do menu.
  * @param window Wskaźnik na aktywne okno GLFW.
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
@@ -178,6 +370,8 @@ void process_input(GLFWwindow* window) {
                 current_state = GameState::MENU;
                 glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 std::cout << "[STAN] Powrot do menu (MENU).\n";
+            } else if (current_state == GameState::OPTIONS) {
+                current_state = GameState::MENU;
             } else {
                 glfwSetWindowShouldClose(window, true);
             }
@@ -189,6 +383,8 @@ void process_input(GLFWwindow* window) {
 
     if (current_state == GameState::MENU) {
         process_menu_input(window);
+    } else if (current_state == GameState::OPTIONS) {
+        process_options_input(window);
     }
 }
 
@@ -247,11 +443,18 @@ int main() {
             if (width > 0 && height > 0) {
                 menu_renderer.render(static_cast<int>(selected_option), width, height);
             }
+        } else if (current_state == GameState::OPTIONS) {
+            glClearColor(0.08f, 0.10f, 0.18f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            if (width > 0 && height > 0) {
+                menu_renderer.render_options(static_cast<int>(selected_options_item), is_fullscreen, width, height);
+            }
         } else {
             maze_scene.update(delta_time, window);
             glClearColor(0.02f, 0.03f, 0.07f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             maze_scene.render(width, height);
+            menu_renderer.render_hud(player_lives, player_score, width, height);
         }
 
         glfwSwapBuffers(window);

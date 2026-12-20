@@ -71,42 +71,140 @@ MenuRenderer::~MenuRenderer() {
     glDeleteBuffers(1, &vbo_);
 }
 
+/**
+ * @brief Renderuje przyciski menu głównego ("Start", "Opcje", "Exit").
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MenuRenderer::render(int selected_index, int window_width, int window_height) const {
-    // 1. Rysowanie prostokątnych przycisków
+    const ButtonItem buttons[3] = {
+        { 0.0f,  0.30f, 0.6f, 0.20f, "Start" },
+        { 0.0f,  0.00f, 0.6f, 0.20f, "Opcje" },
+        { 0.0f, -0.30f, 0.6f, 0.20f, "Exit"  }
+    };
+    render_buttons(buttons, 3, selected_index, window_width, window_height);
+}
+
+/**
+ * @brief Renderuje ekran opcji z przełącznikiem trybu okienkowego/pełnoekranowego oraz przyciskiem powrotu.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MenuRenderer::render_options(int selected_index, bool is_fullscreen, int window_width, int window_height) const {
+    text_renderer_->render_text_centered("Opcje", 0.0f, 0.48f, window_width, window_height, 1.0f, 1.0f, 0.0f);
+
+    const char* mode_label = is_fullscreen ? "Pelny ekran" : "Tryb: Okno";
+    const ButtonItem buttons[2] = {
+        { 0.0f,  0.12f, 0.60f, 0.20f, mode_label },
+        { 0.0f, -0.22f, 0.60f, 0.20f, "Powrot"   }
+    };
+    render_buttons(buttons, 2, selected_index, window_width, window_height);
+}
+
+/**
+ * @brief Rysuje przyciski z tablicy ButtonItem oraz wyśrodkowane etykiety tekstowe.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MenuRenderer::render_buttons(const ButtonItem* buttons, int count, int selected_index, int window_width, int window_height) const {
     shader_->use();
     glBindVertexArray(vao_);
 
-    bool start_active = (selected_index == 0);
-    bool exit_active = (selected_index == 1);
-
-    draw_button(0.0f, 0.2f, 0.6f, 0.22f, start_active);
-    draw_button(0.0f, -0.2f, 0.6f, 0.22f, exit_active);
+    for (int i = 0; i < count; ++i) {
+        draw_button(buttons[i].x, buttons[i].y, buttons[i].w, buttons[i].h, selected_index == i);
+    }
 
     glBindVertexArray(0);
 
-    // 2. Rysowanie napisów na przyciskach (ciemny tekst na żółtym tle, jasny na niebieskim)
-    if (start_active) {
-        text_renderer_->render_text_centered("Start", 0.0f, 0.2f, window_width, window_height, 0.08f, 0.10f, 0.18f);
-    } else {
-        text_renderer_->render_text_centered("Start", 0.0f, 0.2f, window_width, window_height, 0.95f, 0.95f, 0.98f);
-    }
-
-    if (exit_active) {
-        text_renderer_->render_text_centered("Exit", 0.0f, -0.2f, window_width, window_height, 0.08f, 0.10f, 0.18f);
-    } else {
-        text_renderer_->render_text_centered("Exit", 0.0f, -0.2f, window_width, window_height, 0.95f, 0.95f, 0.98f);
+    for (int i = 0; i < count; ++i) {
+        const bool active = (selected_index == i);
+        const float r = active ? 0.08f : 0.95f;
+        const float g = active ? 0.10f : 0.95f;
+        const float b = active ? 0.18f : 0.98f;
+        text_renderer_->render_text_centered(buttons[i].label, buttons[i].x, buttons[i].y, window_width, window_height, r, g, b);
     }
 }
 
 void MenuRenderer::draw_button(float offset_x, float offset_y, float width, float height, bool is_active) const {
+    if (is_active) {
+        draw_rect(offset_x, offset_y, width, height, 1.0f, 1.0f, 0.0f);
+    } else {
+        draw_rect(offset_x, offset_y, width, height, 33.0f / 255.0f, 33.0f / 255.0f, 222.0f / 255.0f);
+    }
+}
+
+/**
+ * @brief Rysuje pojedynczy prostokąt w przestrzeni NDC o zadanym kolorze RGB.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MenuRenderer::draw_rect(float offset_x, float offset_y, float width, float height, float r, float g, float b) const {
     shader_->set_vec2("uOffset", offset_x, offset_y);
     shader_->set_vec2("uScale", width, height);
+    shader_->set_vec3("uColor", r, g, b);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
 
-    if (is_active) {
-        shader_->set_vec3("uColor", 1.0f, 1.0f, 0.0f);
-    } else {
-        shader_->set_vec3("uColor", 33.0f / 255.0f, 33.0f / 255.0f, 222.0f / 255.0f);
+/**
+ * @brief Rysuje pikselowe serce życia (siatka 7x6) z korekcją proporcji okna.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MenuRenderer::draw_heart(float center_x, float center_y, float height_ndc, float aspect, bool filled) const {
+    static constexpr const char* kHeartRows[6] = {
+        ".XX.XX.",
+        "XXXXXXX",
+        "XXXXXXX",
+        ".XXXXX.",
+        "..XXX..",
+        "...X..."
+    };
+    const float cell_h = height_ndc / 6.0f;
+    const float cell_w = cell_h / aspect;
+    const float r = filled ? 0.96f : 0.22f;
+    const float g = filled ? 0.16f : 0.24f;
+    const float b = filled ? 0.24f : 0.34f;
+
+    for (int row = 0; row < 6; ++row) {
+        for (int col = 0; col < 7; ++col) {
+            if (kHeartRows[row][col] != 'X') {
+                continue;
+            }
+            const float px = center_x + (static_cast<float>(col) - 3.0f) * cell_w;
+            const float py = center_y + (2.5f - static_cast<float>(row)) * cell_h;
+            draw_rect(px, py, cell_w * 0.96f, cell_h * 0.96f, r, g, b);
+        }
+    }
+}
+
+/**
+ * @brief Renderuje panel HUD w lewym górnym rogu (3 serca życia oraz licznik punktów).
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MenuRenderer::render_hud(int lives, int score, int window_width, int window_height) const {
+    if (window_width <= 0 || window_height <= 0) {
+        return;
     }
 
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    const float aspect = static_cast<float>(window_width) / static_cast<float>(window_height);
+
+    shader_->use();
+    glBindVertexArray(vao_);
+
+    // Tło panelu HUD z niebieską ramką w lewym górnym rogu
+    draw_rect(-0.74f, 0.84f, 0.44f, 0.25f, 33.0f / 255.0f, 33.0f / 255.0f, 222.0f / 255.0f);
+    draw_rect(-0.74f, 0.84f, 0.425f, 0.23f, 0.04f, 0.06f, 0.14f);
+
+    // 3 serca w górnym rzędzie panelu
+    for (int i = 0; i < 3; ++i) {
+        const float heart_x = -0.84f + static_cast<float>(i) * 0.10f;
+        draw_heart(heart_x, 0.89f, 0.075f, aspect, i < lives);
+    }
+
+    glBindVertexArray(0);
+
+    // Licznik punktów poniżej serc (przeskalowany, aby zawsze mieścił się w ramce)
+    const std::string score_text = "Punkty: " + std::to_string(score);
+    text_renderer_->render_text_centered(score_text, -0.74f, 0.78f, window_width, window_height, 1.0f, 1.0f, 0.0f, 0.65f);
 }
