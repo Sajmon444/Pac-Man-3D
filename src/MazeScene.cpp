@@ -1,7 +1,8 @@
 /**
  * @file MazeScene.cpp
  * @brief Implementacja sceny 3D z labiryntem, duszkami w zagrodzie i kamerą zza pleców Pac-Mana.
- * @date 2026-12-03
+ * @date 2026-12-20
+ * @author Szymon Pawełczyk (39101)
  */
 
 #include "MazeScene.h"
@@ -255,6 +256,10 @@ MazeScene::MazeScene(const std::string& models_dir)
       cam_yaw_rad_(kDefaultCamYawRad),
       cam_pitch_deg_(kDefaultCamPitchDeg),
       cam_distance_(kDefaultCamDistance),
+      maze_min_x_(1e9f),
+      maze_max_x_(-1e9f),
+      maze_min_z_(1e9f),
+      maze_max_z_(-1e9f),
       dragging_(false),
       last_mouse_x_(0.0),
       last_mouse_y_(0.0) {
@@ -265,6 +270,12 @@ MazeScene::MazeScene(const std::string& models_dir)
         : models_dir + "/";
 
     load_obj_mesh(base + "maze.obj", maze_mesh_, true);
+    if (maze_min_x_ > maze_max_x_ || maze_min_z_ > maze_max_z_) {
+        maze_min_x_ = -18.0f;
+        maze_max_x_ = 18.0f;
+        maze_min_z_ = -28.0f;
+        maze_max_z_ = 28.0f;
+    }
     load_obj_mesh(base + "pacman.obj", pacman_mesh_, false);
 
     // 4 duszki w środkowej zagrodzie (X: [-3, 3], Z: [-1, 1]) stojące na podłodze Y = -1.0
@@ -278,8 +289,8 @@ MazeScene::MazeScene(const std::string& models_dir)
     }
 
     // Zamknięcie bramki zagrody przed Pac-Manem (X in [-1, 1], Z in [-3, -1])
-    wall_colliders_.push_back({ -1.0f, -3.0f, 1.0f, -3.0f, 1.0f, -1.0f });
-    wall_colliders_.push_back({ -1.0f, -3.0f, 1.0f, -1.0f, -1.0f, -1.0f });
+    add_wall_collider(-1.0f, -3.0f, 1.0f, -3.0f, 1.0f, -1.0f);
+    add_wall_collider(-1.0f, -3.0f, 1.0f, -1.0f, -1.0f, -1.0f);
 }
 
 MazeScene::~MazeScene() {
@@ -359,10 +370,16 @@ bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bo
                 vertices.push_back({ p1.x, p1.y, p1.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
                 vertices.push_back({ p2.x, p2.y, p2.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
 
-                // Górne ściany korpusu labiryntu (y > 1.0) wyznaczają strefy kolizji 2D
-                if (collect_wall_colliders && active_object == "MazeBody" &&
-                    p0.y > 1.0f && p1.y > 1.0f && p2.y > 1.0f) {
-                    wall_colliders_.push_back({ p0.x, p0.z, p1.x, p1.z, p2.x, p2.z });
+                // Korpus labiryntu w maze.obj to obiekt "Cube" (ściany sięgają do y ~ 6.5)
+                if (collect_wall_colliders && active_object == "Cube") {
+                    maze_min_x_ = std::min({ maze_min_x_, p0.x, p1.x, p2.x });
+                    maze_max_x_ = std::max({ maze_max_x_, p0.x, p1.x, p2.x });
+                    maze_min_z_ = std::min({ maze_min_z_, p0.z, p1.z, p2.z });
+                    maze_max_z_ = std::max({ maze_max_z_, p0.z, p1.z, p2.z });
+
+                    if (p0.y > 6.0f && p1.y > 6.0f && p2.y > 6.0f) {
+                        add_wall_collider(p0.x, p0.z, p1.x, p1.z, p2.x, p2.z);
+                    }
                 }
             }
         }
@@ -398,17 +415,54 @@ bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bo
     return true;
 }
 
+/**
+ * @brief Dodaje trójkąt ściany labiryntu z obwiednią AABB do wektora kolizji.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MazeScene::add_wall_collider(float ax, float az, float bx, float bz, float cx, float cz) {
+    wall_colliders_.push_back({
+        ax, az, bx, bz, cx, cz,
+        std::min({ ax, bx, cx }), std::max({ ax, bx, cx }),
+        std::min({ az, bz, cz }), std::max({ az, bz, cz })
+    });
+}
+
+/**
+ * @brief Sprawdza kolizję okręgu z granicami i ścianami labiryntu w płaszczyźnie XZ.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 bool MazeScene::collides_with_walls(float x, float z, float radius) const {
-    if (x - radius < -18.0f || x + radius > 18.0f || z - radius < -19.0f || z + radius > 20.0f) {
+    if (x - radius < maze_min_x_ || x + radius > maze_max_x_ ||
+        z - radius < maze_min_z_ || z + radius > maze_max_z_) {
         return true;
     }
 
     for (const auto& tri : wall_colliders_) {
+        if (x + radius < tri.min_x || x - radius > tri.max_x ||
+            z + radius < tri.min_z || z - radius > tri.max_z) {
+            continue;
+        }
         if (circle_intersects_triangle_2d(x, z, radius, tri.ax, tri.az, tri.bx, tri.bz, tri.cx, tri.cz)) {
             return true;
         }
     }
     return false;
+}
+
+/**
+ * @brief Wykonuje ruch Pac-Mana z niezależną detekcją kolizji dla osi X i Z.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MazeScene::move_pacman_with_collisions(float step_x, float step_z) {
+    if (!collides_with_walls(pacman_x_ + step_x, pacman_z_, kPacmanRadius)) {
+        pacman_x_ += step_x;
+    }
+    if (!collides_with_walls(pacman_x_, pacman_z_ + step_z, kPacmanRadius)) {
+        pacman_z_ += step_z;
+    }
 }
 
 void MazeScene::reset_scene() {
@@ -461,13 +515,7 @@ void MazeScene::update(float delta_time, GLFWwindow* window) {
 
             float step_x = vx * kPacmanSpeed * delta_time;
             float step_z = vz * kPacmanSpeed * delta_time;
-
-            if (!collides_with_walls(pacman_x_ + step_x, pacman_z_, kPacmanRadius)) {
-                pacman_x_ += step_x;
-            }
-            if (!collides_with_walls(pacman_x_, pacman_z_ + step_z, kPacmanRadius)) {
-                pacman_z_ += step_z;
-            }
+            move_pacman_with_collisions(step_x, step_z);
         }
     }
 
