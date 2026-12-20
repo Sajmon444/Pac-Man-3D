@@ -23,7 +23,7 @@ namespace {
     constexpr float kPacmanScale = 1.24f;  ///< Skala modelu Pac-Mana dopasowana do korytarzy o szerokości 2.0.
     constexpr float kPacmanRadius = 0.95f; ///< Promień kolizji dopasowany do przeskalowanego Pac-Mana.
     constexpr float kPacmanSpeed = 8.5f;
-    constexpr float kTurnSpeedRad = 2.4f;
+    constexpr float kTurnSpeedRad = 3.2f;
     constexpr float kPacmanJawHingeY = 0.797f;
     constexpr float kPacmanMaxMouthAngleRad = 0.42f;
     constexpr float kPacmanIdleChompSpeed = 6.0f;
@@ -385,6 +385,11 @@ namespace {
  */
 MazeScene::MazeScene(const std::string& models_dir)
     : shader_(nullptr),
+      pacman_dir_(0),
+      queued_turn_(0),
+      turn_left_was_pressed_(false),
+      turn_right_was_pressed_(false),
+      reverse_was_pressed_(false),
       pacman_x_(kPacmanStartX),
       pacman_z_(kPacmanStartZ),
       pacman_yaw_rad_(kDefaultCamYawRad),
@@ -670,17 +675,33 @@ bool MazeScene::collides_with_walls(float x, float z, float radius) const {
 }
 
 /**
- * @brief Wykonuje ruch Pac-Mana z niezależną detekcją kolizji dla osi X i Z.
+ * @brief Przesuwa Pac-Mana w zadanym kierunku bez ślizgania się po ścianach (zatrzymuje się na przeszkodzie).
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
  */
-void MazeScene::move_pacman_with_collisions(float step_x, float step_z) {
-    if (!collides_with_walls(pacman_x_ + step_x, pacman_z_, kPacmanRadius)) {
+bool MazeScene::move_pacman_with_collisions(float step_x, float step_z) {
+    if (!collides_with_walls(pacman_x_ + step_x, pacman_z_ + step_z, kPacmanRadius)) {
         pacman_x_ += step_x;
-    }
-    if (!collides_with_walls(pacman_x_, pacman_z_ + step_z, kPacmanRadius)) {
         pacman_z_ += step_z;
+        return true;
     }
+
+    // Dociągnięcie dokładnie do ściany bez ślizgania się w bok
+    float lo = 0.0f;
+    float hi = 1.0f;
+    for (int i = 0; i < 4; ++i) {
+        float mid = 0.5f * (lo + hi);
+        if (!collides_with_walls(pacman_x_ + step_x * mid, pacman_z_ + step_z * mid, kPacmanRadius)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo > 0.05f) {
+        pacman_x_ += step_x * lo;
+        pacman_z_ += step_z * lo;
+    }
+    return false;
 }
 
 /**
@@ -707,6 +728,11 @@ void MazeScene::reset_camera() {
  * @date 2026-12-20
  */
 void MazeScene::reset_scene() {
+    pacman_dir_ = 0;
+    queued_turn_ = 0;
+    turn_left_was_pressed_ = false;
+    turn_right_was_pressed_ = false;
+    reverse_was_pressed_ = false;
     pacman_x_ = kPacmanStartX;
     pacman_z_ = kPacmanStartZ;
     pacman_yaw_rad_ = kDefaultCamYawRad;
@@ -715,58 +741,82 @@ void MazeScene::reset_scene() {
 }
 
 /**
- * @brief Aktualizuje ruch i obrót Pac-Mana (strzałki/WASD), animację szczęki oraz reset sceny.
+ * @brief Aktualizuje ruch Pac-Mana 1:1 jak w oryginalnej grze 2D (4 kierunki, kolejkowanie skrętu 90°, brak ślizgania).
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
  */
 void MazeScene::update(float delta_time, GLFWwindow* window) {
     elapsed_time_ += delta_time;
 
-    // Obrót postaci Pac-Mana klawiszami A/D lub strzałkami Lewo/Prawo (kamera podąża tylko w trybie przyklejenia)
-    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) {
-        pacman_yaw_rad_ += kTurnSpeedRad * delta_time;
-    }
-    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) {
-        pacman_yaw_rad_ -= kTurnSpeedRad * delta_time;
-    }
-    if (cam_follow_pacman_) {
-        cam_yaw_rad_ = pacman_yaw_rad_;
-    }
+    const bool left_down = (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS);
+    const bool right_down = (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS);
+    const bool reverse_down = (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS);
 
-    float fwd_x = std::sin(pacman_yaw_rad_);
-    float fwd_z = std::cos(pacman_yaw_rad_);
-    float move_dir = 0.0f;
-    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) {
-        move_dir += 1.0f;
+    if (left_down && !turn_left_was_pressed_) {
+        queued_turn_ = 1;
     }
-    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) {
-        move_dir -= 1.0f;
+    if (right_down && !turn_right_was_pressed_) {
+        queued_turn_ = -1;
     }
+    if (reverse_down && !reverse_was_pressed_) {
+        pacman_dir_ = (pacman_dir_ + 2) & 3;
+        queued_turn_ = 0;
+    }
+    turn_left_was_pressed_ = left_down;
+    turn_right_was_pressed_ = right_down;
+    reverse_was_pressed_ = reverse_down;
 
-    // Opcjonalne przesunięcie na boki (strafe) klawiszami Q/E
-    float strafe_dir = 0.0f;
-    if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) {
-        strafe_dir += 1.0f;
-    }
-    if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) {
-        strafe_dir -= 1.0f;
-    }
+    auto dir_vector = [](int dir, float& out_x, float& out_z) {
+        static constexpr float kDirX[4] = { 0.0f, 1.0f, 0.0f, -1.0f };
+        static constexpr float kDirZ[4] = { 1.0f, 0.0f, -1.0f, 0.0f };
+        out_x = kDirX[dir & 3];
+        out_z = kDirZ[dir & 3];
+    };
 
-    bool is_moving = false;
-    if (move_dir != 0.0f || strafe_dir != 0.0f) {
-        float vx = fwd_x * move_dir + fwd_z * strafe_dir;
-        float vz = fwd_z * move_dir - fwd_x * strafe_dir;
-        float len = std::sqrt(vx * vx + vz * vz);
-        if (len > 1e-5f) {
-            vx /= len;
-            vz /= len;
+    // Próba wykonania zakolejkowanego skrętu o 90 stopni z wyrównaniem do osi korytarza
+    if (queued_turn_ != 0) {
+        const int new_dir = (pacman_dir_ + queued_turn_ + 4) & 3;
+        float new_fx = 0.0f;
+        float new_fz = 0.0f;
+        dir_vector(new_dir, new_fx, new_fz);
 
-            float step_x = vx * kPacmanSpeed * delta_time;
-            float step_z = vz * kPacmanSpeed * delta_time;
-            move_pacman_with_collisions(step_x, step_z);
-            is_moving = true;
+        float snap_x = pacman_x_;
+        float snap_z = pacman_z_;
+        if (pacman_dir_ == 0 || pacman_dir_ == 2) {
+            if (std::abs(pacman_z_ - std::round(pacman_z_)) <= 0.45f) {
+                snap_z = std::round(pacman_z_);
+            }
+        } else {
+            if (std::abs(pacman_x_ - std::round(pacman_x_)) <= 0.45f) {
+                snap_x = std::round(pacman_x_);
+            }
+        }
+
+        if (!collides_with_walls(snap_x, snap_z, kPacmanRadius) &&
+            !collides_with_walls(snap_x + new_fx * 0.35f, snap_z + new_fz * 0.35f, kPacmanRadius)) {
+            pacman_x_ = snap_x;
+            pacman_z_ = snap_z;
+            pacman_dir_ = new_dir;
+            queued_turn_ = 0;
         }
     }
+
+    pacman_yaw_rad_ = static_cast<float>(pacman_dir_) * (kPi * 0.5f);
+    if (cam_follow_pacman_) {
+        float diff = pacman_yaw_rad_ - cam_yaw_rad_;
+        while (diff > kPi) diff -= 2.0f * kPi;
+        while (diff < -kPi) diff += 2.0f * kPi;
+        const float blend = std::min(1.0f, delta_time * 10.0f);
+        cam_yaw_rad_ += diff * blend;
+    }
+
+    // Pac-Man automatycznie porusza się do przodu i zatrzymuje na ścianie
+    float fwd_x = 0.0f;
+    float fwd_z = 0.0f;
+    dir_vector(pacman_dir_, fwd_x, fwd_z);
+    const float step_x = fwd_x * kPacmanSpeed * delta_time;
+    const float step_z = fwd_z * kPacmanSpeed * delta_time;
+    const bool is_moving = move_pacman_with_collisions(step_x, step_z);
 
     const float chomp_speed = is_moving ? kPacmanMoveChompSpeed : kPacmanIdleChompSpeed;
     pacman_chomp_phase_ += delta_time * chomp_speed;

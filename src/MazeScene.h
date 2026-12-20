@@ -35,7 +35,7 @@ public:
     ~MazeScene();
 
     /**
-     * @brief Aktualizuje ruch Pac-Mana, animację szczęki oraz kierunek kamery (W/S/A/D lub strzałki) z kolizjami ścian.
+     * @brief Aktualizuje automatyczny ruch Pac-Mana do przodu, skręty (Lewo/Prawo lub A/D), animację szczęki oraz reset.
      * @param delta_time Czas od ostatniej klatki w sekundach.
      * @param window     Wskaźnik na aktywne okno GLFW.
      * @author Szymon Pawełczyk (39101)
@@ -125,6 +125,11 @@ private:
     std::array<GhostActor, 4> ghosts_;
     std::vector<WallTriangle2D> wall_colliders_;
 
+    int pacman_dir_;
+    int queued_turn_;
+    bool turn_left_was_pressed_;
+    bool turn_right_was_pressed_;
+    bool reverse_was_pressed_;
     float pacman_x_;
     float pacman_z_;
     float pacman_yaw_rad_;
@@ -194,13 +199,14 @@ private:
     bool collides_with_walls(float x, float z, float radius) const;
 
     /**
-     * @brief Przesuwa Pac-Mana o zadany krok z niezależnym ślizganiem w osiach X i Z przy kolizji ze ścianą.
+     * @brief Przesuwa Pac-Mana w bieżącym kierunku kardynalnym bez ślizgania się po ścianach.
      * @param step_x Przesunięcie w osi X.
      * @param step_z Przesunięcie w osi Z.
+     * @return true, jeśli Pac-Man wykonał ruch (nie zatrzymał się na ścianie).
      * @author Szymon Pawełczyk (39101)
      * @date 2026-12-20
      */
-    void move_pacman_with_collisions(float step_x, float step_z);
+    bool move_pacman_with_collisions(float step_x, float step_z);
 };
 
 #endif // MAZE_SCENE_H
