@@ -385,7 +385,7 @@ MazeScene::MazeScene(const std::string& models_dir)
       maze_max_x_(-1e9f),
       maze_min_z_(1e9f),
       maze_max_z_(-1e9f),
-      dragging_(false),
+      first_mouse_(true),
       last_mouse_x_(0.0),
       last_mouse_y_(0.0) {
     shader_ = new Shader(kSceneVertexShaderSrc, kSceneFragmentShaderSrc);
@@ -683,27 +683,27 @@ void MazeScene::reset_scene() {
     cam_yaw_rad_ = kDefaultCamYawRad;
     cam_pitch_deg_ = kDefaultCamPitchDeg;
     cam_distance_ = kDefaultCamDistance;
+    first_mouse_ = true;
 }
 
 /**
- * @brief Aktualizuje ruch Pac-Mana, fazę animacji otwierania ust oraz kamerę TPP.
+ * @brief Aktualizuje ruch i obrót Pac-Mana (strzałki/WASD), animację szczęki oraz reset sceny.
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
  */
 void MazeScene::update(float delta_time, GLFWwindow* window) {
     elapsed_time_ += delta_time;
 
-    // Obrót kamery i Pac-Mana klawiszami A/D lub strzałkami Lewo/Prawo
+    // Obrót postaci Pac-Mana klawiszami A/D lub strzałkami Lewo/Prawo (niezależnie od kamery)
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) {
-        cam_yaw_rad_ += kTurnSpeedRad * delta_time;
+        pacman_yaw_rad_ += kTurnSpeedRad * delta_time;
     }
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) {
-        cam_yaw_rad_ -= kTurnSpeedRad * delta_time;
+        pacman_yaw_rad_ -= kTurnSpeedRad * delta_time;
     }
-    pacman_yaw_rad_ = cam_yaw_rad_;
 
-    float fwd_x = std::sin(cam_yaw_rad_);
-    float fwd_z = std::cos(cam_yaw_rad_);
+    float fwd_x = std::sin(pacman_yaw_rad_);
+    float fwd_z = std::cos(pacman_yaw_rad_);
     float move_dir = 0.0f;
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) {
         move_dir += 1.0f;
@@ -745,21 +745,36 @@ void MazeScene::update(float delta_time, GLFWwindow* window) {
     }
 }
 
+/**
+ * @brief Obsługuje zdarzenia przycisków myszy w trakcie rozgrywki (kamera obraca się bez przytrzymania).
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::on_mouse_button(int button, int action) {
-    if (button == GLFW_MOUSE_BUTTON_LEFT) {
-        dragging_ = (action == GLFW_PRESS);
-    }
+    (void)button;
+    (void)action;
 }
 
+/**
+ * @brief Obraca kamerę wokół Pac-Mana na podstawie przemieszczenia zablokowanego kursora myszy.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::on_cursor_pos(double xpos, double ypos) {
-    if (dragging_) {
-        double dx = xpos - last_mouse_x_;
-        double dy = ypos - last_mouse_y_;
-        cam_yaw_rad_ -= static_cast<float>(dx) * 0.006f;
-        cam_pitch_deg_ = std::max(5.0f, std::min(55.0f, cam_pitch_deg_ + static_cast<float>(dy) * 0.25f));
+    if (first_mouse_) {
+        last_mouse_x_ = xpos;
+        last_mouse_y_ = ypos;
+        first_mouse_ = false;
+        return;
     }
+
+    double dx = xpos - last_mouse_x_;
+    double dy = ypos - last_mouse_y_;
     last_mouse_x_ = xpos;
     last_mouse_y_ = ypos;
+
+    cam_yaw_rad_ -= static_cast<float>(dx) * 0.004f;
+    cam_pitch_deg_ = std::max(5.0f, std::min(65.0f, cam_pitch_deg_ + static_cast<float>(dy) * 0.18f));
 }
 
 void MazeScene::on_scroll(double yoffset) {
@@ -807,11 +822,11 @@ void MazeScene::render(int window_width, int window_height) const {
     float eye_y = (kFloorY + 0.65f) + vert_offset * safe_t + (1.0f - safe_t) * 0.75f;
 
     Vec3 eye{ eye_x, eye_y, eye_z };
-    // Punkt obserwacji lekko przed Pac-Manem, żeby było widać korytarz przed nim
+    // Punkt obserwacji skupiony na Pac-Manie, wokół którego obraca się kamera TPP
     Vec3 target{
-        pacman_x_ + fwd_x * 2.2f,
-        kFloorY + 0.75f,
-        pacman_z_ + fwd_z * 2.2f
+        pacman_x_,
+        kFloorY + 0.85f,
+        pacman_z_
     };
     Vec3 up{ 0.0f, 1.0f, 0.0f };
 

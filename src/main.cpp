@@ -52,11 +52,18 @@ bool hit_test_menu_button(GLFWwindow* window, double xpos, double ypos, MenuOpti
     return false;
 }
 
-void start_game() {
+/**
+ * @brief Przełącza grę w tryb rozgrywki, resetuje scenę oraz blokuje kursor myszy dla kamery TPP.
+ * @param window Wskaźnik na aktywne okno GLFW.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void start_game(GLFWwindow* window) {
     current_state = GameState::PLAYING;
     if (g_maze_scene != nullptr) {
         g_maze_scene->reset_scene();
     }
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     std::cout << "[STAN] Przejscie do sceny z labiryntem (PLAYING).\n";
 }
 
@@ -71,6 +78,11 @@ void cursor_pos_callback(GLFWwindow* window, double xpos, double ypos) {
     }
 }
 
+/**
+ * @brief Obsługuje kliknięcia myszą w menu głównym oraz przekazuje zdarzenia przycisków do sceny gry.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods) {
     (void)mods;
     if (current_state == GameState::MENU) {
@@ -82,7 +94,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
             if (hit_test_menu_button(window, xpos, ypos, clicked)) {
                 selected_option = clicked;
                 if (clicked == MenuOption::START) {
-                    start_game();
+                    start_game(window);
                 } else if (clicked == MenuOption::EXIT) {
                     glfwSetWindowShouldClose(window, true);
                 }
@@ -114,6 +126,8 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 /**
  * @brief Obsługuje nawigację w menu głównym za pomocą klawiatury.
  * @param window Wskaźnik na aktywne okno GLFW.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
  */
 void process_menu_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
@@ -139,7 +153,7 @@ void process_menu_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS) {
         if (!key_enter_pressed) {
             if (selected_option == MenuOption::START) {
-                start_game();
+                start_game(window);
             } else if (selected_option == MenuOption::EXIT) {
                 glfwSetWindowShouldClose(window, true);
             }
@@ -151,14 +165,17 @@ void process_menu_input(GLFWwindow* window) {
 }
 
 /**
- * @brief Obsługuje wejście z klawiatury w zależności od aktualnego stanu gry.
+ * @brief Obsługuje wejście z klawiatury oraz odblokowanie kursora przy powrocie do menu.
  * @param window Wskaźnik na aktywne okno GLFW.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
  */
 void process_input(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
         if (!key_escape_pressed) {
             if (current_state == GameState::PLAYING) {
                 current_state = GameState::MENU;
+                glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 std::cout << "[STAN] Powrot do menu (MENU).\n";
             } else {
                 glfwSetWindowShouldClose(window, true);

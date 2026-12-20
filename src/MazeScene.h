@@ -53,9 +53,11 @@ public:
     void render(int window_width, int window_height) const;
 
     /**
-     * @brief Obraca kamerę za pomocą przeciągania myszą w trakcie gry.
+     * @brief Obraca kamerę wokół Pac-Mana na podstawie ruchu zablokowanego kursora myszy.
      * @param xpos Aktualna współrzędna X kursora.
      * @param ypos Aktualna współrzędna Y kursora.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
     void on_cursor_pos(double xpos, double ypos);
 
@@ -131,7 +133,7 @@ private:
     float maze_min_z_; ///< Minimalna współrzędna Z labiryntu.
     float maze_max_z_; ///< Maksymalna współrzędna Z labiryntu.
 
-    bool dragging_;
+    bool first_mouse_;
     double last_mouse_x_;
     double last_mouse_y_;
 
