@@ -19,6 +19,8 @@ add_executable(${PROJECT_NAME}
         src/stb_truetype.h
         src/TextRenderer.cpp
         src/TextRenderer.h
+        src/MazeScene.cpp
+        src/MazeScene.h
 )
 
 # Ścieżka do nagłówków GLAD (folder include/glad/glad.h)

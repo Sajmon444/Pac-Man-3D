@@ -53,6 +53,13 @@ public:
      */
     void set_vec2(const std::string& name, float x, float y) const;
 
+    /**
+     * @brief Ustawia zmienną uniform typu mat4 (macierz transformacji 4x4 w układzie kolumnowym).
+     * @param name   Nazwa zmiennej uniform w shaderze.
+     * @param matrix Wskaźnik na 16 wartości typu float reprezentujących macierz 4x4.
+     */
+    void set_mat4(const std::string& name, const float* matrix) const;
+
 private:
     /**
      * @brief Sprawdza błędy kompilacji shadera lub linkowania programu.

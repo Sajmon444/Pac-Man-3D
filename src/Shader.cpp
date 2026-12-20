@@ -45,6 +45,10 @@ void Shader::set_vec2(const std::string& name, float x, float y) const {
     glUniform2f(glGetUniformLocation(ID, name.c_str()), x, y);
 }
 
+void Shader::set_mat4(const std::string& name, const float* matrix) const {
+    glUniformMatrix4fv(glGetUniformLocation(ID, name.c_str()), 1, GL_FALSE, matrix);
+}
+
 void Shader::check_compile_errors(unsigned int shader, const std::string& type) const {
     int success = 0;
     char info_log[1024];
