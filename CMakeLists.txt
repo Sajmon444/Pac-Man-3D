@@ -8,23 +8,48 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(OpenGL REQUIRED)
 find_package(glfw3 3.3 REQUIRED)
 
-# Pliki źródłowe (kompilujemy glad.c razem z main.cpp)
+# Pliki źródłowe pogrupowane tematycznie
 add_executable(${PROJECT_NAME}
         src/main.cpp
-        src/glad.c
-        src/Shader.cpp
-        src/Shader.h
-        src/MenuRenderer.cpp
-        src/MenuRenderer.h
-        src/stb_truetype.h
-        src/TextRenderer.cpp
-        src/TextRenderer.h
-        src/MazeScene.cpp
-        src/MazeScene.h
+        third_party/glad.c
+        third_party/stb_truetype.h
+
+        src/app/App.cpp
+        src/app/App.h
+        src/app/GameState.h
+
+        src/math/Math3D.cpp
+        src/math/Math3D.h
+
+        src/graphics/Shader.cpp
+        src/graphics/Shader.h
+        src/graphics/Mesh.cpp
+        src/graphics/Mesh.h
+        src/graphics/ObjLoader.cpp
+        src/graphics/ObjLoader.h
+        src/graphics/SceneShaders.h
+
+        src/physics/MazeCollider.cpp
+        src/physics/MazeCollider.h
+
+        src/game/SceneConstants.h
+        src/game/Pacman.cpp
+        src/game/Pacman.h
+        src/game/Ghost.cpp
+        src/game/Ghost.h
+        src/game/ThirdPersonCamera.cpp
+        src/game/ThirdPersonCamera.h
+        src/game/MazeScene.cpp
+        src/game/MazeScene.h
+
+        src/ui/MenuRenderer.cpp
+        src/ui/MenuRenderer.h
+        src/ui/TextRenderer.cpp
+        src/ui/TextRenderer.h
 )
 
-# Ścieżka do nagłówków GLAD (folder include/glad/glad.h)
-target_include_directories(${PROJECT_NAME} PRIVATE include)
+# Ścieżki do nagłówków projektu, GLAD oraz bibliotek third_party
+target_include_directories(${PROJECT_NAME} PRIVATE include src third_party)
 
 # Linkowanie bibliotek systemowych
 target_link_libraries(${PROJECT_NAME} PRIVATE

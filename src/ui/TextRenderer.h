@@ -8,7 +8,7 @@
 #ifndef TEXT_RENDERER_H
 #define TEXT_RENDERER_H
 
-#include "Shader.h"
+#include "graphics/Shader.h"
 #include "stb_truetype.h"
 #include <string>
 

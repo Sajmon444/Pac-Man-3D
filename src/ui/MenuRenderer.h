@@ -8,8 +8,8 @@
 #ifndef MENU_RENDERER_H
 #define MENU_RENDERER_H
 
-#include "Shader.h"
-#include "TextRenderer.h"
+#include "graphics/Shader.h"
+#include "ui/TextRenderer.h"
 #include <string>
 
 /**
