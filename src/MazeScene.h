@@ -1,8 +1,6 @@
 /**
  * @file MazeScene.h
  * @brief Klasa ładująca i renderująca labirynt 3D, ruchomego Pac-Mana, duszki w zagrodzie oraz kamerę TPP za Pac-Manem.
- * @date 2026-12-20
- * @author Szymon Pawełczyk (39101)
  */
 
 #ifndef MAZE_SCENE_H
@@ -22,27 +20,35 @@ struct GLFWwindow;
 class MazeScene {
 public:
     /**
-     * @brief Wczytuje modele z katalogu assets/models (labirynt, Pac-Man, 4 duszki).
+     * @brief Wczytuje modele z katalogu assets/models (labirynt, Pac-Man z częściami szczęki, 4 duszki).
      * @param models_dir Ścieżka do katalogu zawierającego pliki .obj/.mtl.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
     explicit MazeScene(const std::string& models_dir);
 
     /**
      * @brief Zwalnia zasoby OpenGL (VAO, VBO, shader).
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
     ~MazeScene();
 
     /**
-     * @brief Aktualizuje ruch Pac-Mana oraz kierunek kamery (W/S/A/D lub strzałki) z kolizjami ścian.
+     * @brief Aktualizuje ruch Pac-Mana, animację szczęki oraz kierunek kamery (W/S/A/D lub strzałki) z kolizjami ścian.
      * @param delta_time Czas od ostatniej klatki w sekundach.
      * @param window     Wskaźnik na aktywne okno GLFW.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
     void update(float delta_time, GLFWwindow* window);
 
     /**
-     * @brief Renderuje scenę 3D z perspektywy kamery umieszczonej za plecami Pac-Mana wewnątrz labiryntu.
+     * @brief Renderuje scenę 3D z animowanym Pac-Manem i duszkami z perspektywy kamery TPP.
      * @param window_width  Aktualna szerokość okna w pikselach.
      * @param window_height Aktualna wysokość okna w pikselach.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
     void render(int window_width, int window_height) const;
 
@@ -67,7 +73,9 @@ public:
     void on_scroll(double yoffset);
 
     /**
-     * @brief Przywraca początkową pozycję Pac-Mana oraz domyślne ustawienie kamery.
+     * @brief Przywraca początkową pozycję Pac-Mana, fazę animacji oraz domyślne ustawienie kamery.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
      */
     void reset_scene();
 
@@ -102,13 +110,16 @@ private:
 
     Shader* shader_;
     MeshGPU maze_mesh_;
-    MeshGPU pacman_mesh_;
+    MeshGPU pacman_body_mesh_;
+    MeshGPU pacman_upper_jaw_mesh_;
+    MeshGPU pacman_lower_jaw_mesh_;
     std::array<GhostActor, 4> ghosts_;
     std::vector<WallTriangle2D> wall_colliders_;
 
     float pacman_x_;
     float pacman_z_;
     float pacman_yaw_rad_;
+    float pacman_chomp_phase_;
     float elapsed_time_;
 
     float cam_yaw_rad_;
@@ -124,7 +135,34 @@ private:
     double last_mouse_x_;
     double last_mouse_y_;
 
+    /**
+     * @brief Wczytuje siatkę z pliku OBJ wraz z materiałami MTL oraz opcjonalnymi kolizjami ścian.
+     * @param obj_path               Ścieżka do pliku .obj.
+     * @param out_mesh               Docelowa struktura VAO/VBO na GPU.
+     * @param collect_wall_colliders Czy zbierać trójkąty ścian do detekcji kolizji.
+     * @return true w przypadku powodzenia wczytania modelu.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
     bool load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bool collect_wall_colliders);
+
+    /**
+     * @brief Wczytuje model Pac-Mana z podziałem na korpus oraz górną i dolną szczękę do animacji.
+     * @param obj_path Ścieżka do pliku pacman.obj.
+     * @return true, jeśli udało się wczytać co najmniej jedną część modelu.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    bool load_pacman_meshes(const std::string& obj_path);
+
+    /**
+     * @brief Wysyła tablicę wierzchołków do bufora GPU i konfiguruje VAO/VBO.
+     * @param vertices Wektor wierzchołków trójkątów.
+     * @param out_mesh Docelowa struktura VAO/VBO.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void upload_mesh(const std::vector<Vertex>& vertices, MeshGPU& out_mesh) const;
     void destroy_mesh(MeshGPU& mesh) const;
 
     /**

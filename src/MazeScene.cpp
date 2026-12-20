@@ -1,8 +1,6 @@
 /**
  * @file MazeScene.cpp
  * @brief Implementacja sceny 3D z labiryntem, duszkami w zagrodzie i kamerą zza pleców Pac-Mana.
- * @date 2026-12-20
- * @author Szymon Pawełczyk (39101)
  */
 
 #include "MazeScene.h"
@@ -11,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <unordered_map>
@@ -24,6 +23,10 @@ namespace {
     constexpr float kPacmanRadius = 0.72f;
     constexpr float kPacmanSpeed = 8.5f;
     constexpr float kTurnSpeedRad = 2.4f;
+    constexpr float kPacmanJawHingeY = 0.797f;
+    constexpr float kPacmanMaxMouthAngleRad = 0.42f;
+    constexpr float kPacmanIdleChompSpeed = 6.0f;
+    constexpr float kPacmanMoveChompSpeed = 14.0f;
 
     // Kamera zza pleców
     constexpr float kDefaultCamYawRad = 0.0f;
@@ -79,6 +82,81 @@ namespace {
         out[12] = tx;
         out[13] = ty;
         out[14] = tz;
+    }
+
+    /**
+     * @brief Mnoży dwie macierze 4x4 w układzie kolumnowym (out = a * b).
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void mat4_mul(const float* a, const float* b, float* out) {
+        float res[16];
+        for (int col = 0; col < 4; ++col) {
+            for (int row = 0; row < 4; ++row) {
+                float sum = 0.0f;
+                for (int k = 0; k < 4; ++k) {
+                    sum += a[k * 4 + row] * b[col * 4 + k];
+                }
+                res[col * 4 + row] = sum;
+            }
+        }
+        std::copy(res, res + 16, out);
+    }
+
+    /**
+     * @brief Buduje macierz translacji 4x4.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void make_translation(float tx, float ty, float tz, float* out) {
+        make_identity(out);
+        out[12] = tx;
+        out[13] = ty;
+        out[14] = tz;
+    }
+
+    /**
+     * @brief Buduje macierz obrotu wokół osi X.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void make_rotation_x(float angle_rad, float* out) {
+        make_identity(out);
+        float c = std::cos(angle_rad);
+        float s = std::sin(angle_rad);
+        out[5] = c;
+        out[6] = s;
+        out[9] = -s;
+        out[10] = c;
+    }
+
+    /**
+     * @brief Wyznacza macierz modelu dla szczęki Pac-Mana obracanej wokół zawiasu Y przed transformacją świata.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void make_pacman_jaw_transform(
+        float tx,
+        float ty,
+        float tz,
+        float yaw_rad,
+        float hinge_y,
+        float jaw_pitch_rad,
+        float* out) {
+        float world[16];
+        float to_hinge[16];
+        float rot_x[16];
+        float from_hinge[16];
+        float tmp[16];
+
+        make_transform_y(tx, ty, tz, yaw_rad, world);
+        make_translation(0.0f, -hinge_y, 0.0f, to_hinge);
+        make_rotation_x(jaw_pitch_rad, rot_x);
+        make_translation(0.0f, hinge_y, 0.0f, from_hinge);
+
+        mat4_mul(rot_x, to_hinge, tmp);
+        mat4_mul(from_hinge, tmp, tmp);
+        mat4_mul(world, tmp, out);
     }
 
     void make_perspective(float fov_rad, float aspect, float z_near, float z_far, float* out) {
@@ -141,6 +219,47 @@ namespace {
             }
         }
         return materials;
+    }
+
+    /**
+     * @brief Wyznacza awaryjną ścieżkę pliku MTL o tej samej nazwie bazowej co plik OBJ.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    std::string fallback_mtl_path(const std::string& obj_path) {
+        size_t dot = obj_path.find_last_of('.');
+        size_t slash = obj_path.find_last_of("/\\");
+        if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
+            return obj_path.substr(0, dot) + ".mtl";
+        }
+        return obj_path + ".mtl";
+    }
+
+    /**
+     * @brief Dobiera kolorystykę trójkąta w stylu klasycznego Pac-Mana dla korpusu labiryntu ("Cube").
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    MaterialColor resolve_triangle_material(
+        const std::string& active_object,
+        const MaterialColor& active_mat,
+        const Vec3& p0,
+        const Vec3& p1,
+        const Vec3& p2,
+        const Vec3& normal) {
+        if (active_object != "Cube") {
+            return active_mat;
+        }
+
+        const bool is_floor = std::abs(p0.y - kFloorY) < 0.1f &&
+                              std::abs(p1.y - kFloorY) < 0.1f &&
+                              std::abs(p2.y - kFloorY) < 0.1f &&
+                              std::abs(normal.y) > 0.7f;
+        if (is_floor) {
+            return { 0.03f, 0.05f, 0.14f, 0.0f, 0.0f, 0.02f };
+        }
+
+        return { 0.08f, 0.24f, 0.88f, 0.02f, 0.06f, 0.22f };
     }
 
     float dist_sq_point_segment_2d(float px, float pz, float ax, float az, float bx, float bz) {
@@ -247,11 +366,17 @@ namespace {
     )";
 }
 
+/**
+ * @brief Inicjalizuje scenę 3D, wczytując labirynt, animowanego Pac-Mana (korpus i szczęki) oraz duszki.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 MazeScene::MazeScene(const std::string& models_dir)
     : shader_(nullptr),
       pacman_x_(kPacmanStartX),
       pacman_z_(kPacmanStartZ),
       pacman_yaw_rad_(kDefaultCamYawRad),
+      pacman_chomp_phase_(0.0f),
       elapsed_time_(0.0f),
       cam_yaw_rad_(kDefaultCamYawRad),
       cam_pitch_deg_(kDefaultCamPitchDeg),
@@ -276,7 +401,7 @@ MazeScene::MazeScene(const std::string& models_dir)
         maze_min_z_ = -28.0f;
         maze_max_z_ = 28.0f;
     }
-    load_obj_mesh(base + "pacman.obj", pacman_mesh_, false);
+    load_pacman_meshes(base + "pacman.obj");
 
     // 4 duszki w środkowej zagrodzie (X: [-3, 3], Z: [-1, 1]) stojące na podłodze Y = -1.0
     const char* ghost_files[4] = { "ghost_r.obj", "ghost_b.obj", "ghost_g.obj", "ghost_y.obj" };
@@ -293,10 +418,17 @@ MazeScene::MazeScene(const std::string& models_dir)
     add_wall_collider(-1.0f, -3.0f, 1.0f, -1.0f, -1.0f, -1.0f);
 }
 
+/**
+ * @brief Zwalnia zasoby OpenGL (shader oraz siatki labiryntu, Pac-Mana i duszków).
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 MazeScene::~MazeScene() {
     delete shader_;
     destroy_mesh(maze_mesh_);
-    destroy_mesh(pacman_mesh_);
+    destroy_mesh(pacman_body_mesh_);
+    destroy_mesh(pacman_upper_jaw_mesh_);
+    destroy_mesh(pacman_lower_jaw_mesh_);
     for (auto& g : ghosts_) {
         destroy_mesh(g.mesh);
     }
@@ -314,7 +446,46 @@ void MazeScene::destroy_mesh(MeshGPU& mesh) const {
     mesh.vertex_count = 0;
 }
 
-bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bool collect_wall_colliders) {
+/**
+ * @brief Wysyła tablicę wierzchołków do bufora GPU i konfiguruje atrybuty VAO/VBO.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MazeScene::upload_mesh(const std::vector<Vertex>& vertices, MeshGPU& out_mesh) const {
+    if (vertices.empty()) {
+        return;
+    }
+
+    out_mesh.vertex_count = static_cast<int>(vertices.size());
+    glGenVertexArrays(1, &out_mesh.vao);
+    glGenBuffers(1, &out_mesh.vbo);
+
+    glBindVertexArray(out_mesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, out_mesh.vbo);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
+
+    constexpr GLsizei stride = sizeof(Vertex);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(6 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(9 * sizeof(float)));
+    glEnableVertexAttribArray(3);
+
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+}
+
+/**
+ * @brief Parsuje plik OBJ wraz z materiałami MTL i przekazuje każdy trójkąt do funkcji zwrotnej.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+static bool parse_obj_triangles(
+    const std::string& obj_path,
+    const std::function<void(const std::string&, const Vec3&, const Vec3&, const Vec3&, const Vec3&, const MaterialColor&)>& on_triangle) {
     std::ifstream file(obj_path);
     if (!file) {
         std::cerr << "Nie udało się otworzyć modelu: " << obj_path << "\n";
@@ -322,7 +493,6 @@ bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bo
     }
 
     std::vector<Vec3> positions;
-    std::vector<Vertex> vertices;
     std::unordered_map<std::string, MaterialColor> materials;
     MaterialColor active_mat;
     std::string active_object;
@@ -339,6 +509,9 @@ bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bo
             std::string mtl_name;
             if (iss >> mtl_name) {
                 materials = load_mtl(base_dir + mtl_name);
+                if (materials.empty()) {
+                    materials = load_mtl(fallback_mtl_path(obj_path));
+                }
             }
         } else if (key == "o") {
             iss >> active_object;
@@ -365,24 +538,41 @@ bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bo
                 const Vec3& p1 = positions[face_indices[i]];
                 const Vec3& p2 = positions[face_indices[i + 1]];
                 Vec3 n = vec_normalize(vec_cross(vec_sub(p1, p0), vec_sub(p2, p0)));
-
-                vertices.push_back({ p0.x, p0.y, p0.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
-                vertices.push_back({ p1.x, p1.y, p1.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
-                vertices.push_back({ p2.x, p2.y, p2.z, n.x, n.y, n.z, active_mat.dr, active_mat.dg, active_mat.db, active_mat.er, active_mat.eg, active_mat.eb });
-
-                // Korpus labiryntu w maze.obj to obiekt "Cube" (ściany sięgają do y ~ 6.5)
-                if (collect_wall_colliders && active_object == "Cube") {
-                    maze_min_x_ = std::min({ maze_min_x_, p0.x, p1.x, p2.x });
-                    maze_max_x_ = std::max({ maze_max_x_, p0.x, p1.x, p2.x });
-                    maze_min_z_ = std::min({ maze_min_z_, p0.z, p1.z, p2.z });
-                    maze_max_z_ = std::max({ maze_max_z_, p0.z, p1.z, p2.z });
-
-                    if (p0.y > 6.0f && p1.y > 6.0f && p2.y > 6.0f) {
-                        add_wall_collider(p0.x, p0.z, p1.x, p1.z, p2.x, p2.z);
-                    }
-                }
+                MaterialColor tri_mat = resolve_triangle_material(active_object, active_mat, p0, p1, p2, n);
+                on_triangle(active_object, p0, p1, p2, n, tri_mat);
             }
         }
+    }
+    return true;
+}
+
+/**
+ * @brief Wczytuje geometrię OBJ, materiały MTL (z awaryjnym dopasowaniem pliku .mtl) oraz kolizje ścian.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bool collect_wall_colliders) {
+    std::vector<Vertex> vertices;
+    bool ok = parse_obj_triangles(obj_path, [&](const std::string& active_object, const Vec3& p0, const Vec3& p1, const Vec3& p2, const Vec3& n, const MaterialColor& tri_mat) {
+        vertices.push_back({ p0.x, p0.y, p0.z, n.x, n.y, n.z, tri_mat.dr, tri_mat.dg, tri_mat.db, tri_mat.er, tri_mat.eg, tri_mat.eb });
+        vertices.push_back({ p1.x, p1.y, p1.z, n.x, n.y, n.z, tri_mat.dr, tri_mat.dg, tri_mat.db, tri_mat.er, tri_mat.eg, tri_mat.eb });
+        vertices.push_back({ p2.x, p2.y, p2.z, n.x, n.y, n.z, tri_mat.dr, tri_mat.dg, tri_mat.db, tri_mat.er, tri_mat.eg, tri_mat.eb });
+
+        // Korpus labiryntu w maze.obj to obiekt "Cube" (ściany sięgają do y ~ 6.5)
+        if (collect_wall_colliders && active_object == "Cube") {
+            maze_min_x_ = std::min({ maze_min_x_, p0.x, p1.x, p2.x });
+            maze_max_x_ = std::max({ maze_max_x_, p0.x, p1.x, p2.x });
+            maze_min_z_ = std::min({ maze_min_z_, p0.z, p1.z, p2.z });
+            maze_max_z_ = std::max({ maze_max_z_, p0.z, p1.z, p2.z });
+
+            if (p0.y > 6.0f && p1.y > 6.0f && p2.y > 6.0f) {
+                add_wall_collider(p0.x, p0.z, p1.x, p1.z, p2.x, p2.z);
+            }
+        }
+    });
+
+    if (!ok) {
+        return false;
     }
 
     if (vertices.empty()) {
@@ -390,29 +580,44 @@ bool MazeScene::load_obj_mesh(const std::string& obj_path, MeshGPU& out_mesh, bo
         return false;
     }
 
-    out_mesh.vertex_count = static_cast<int>(vertices.size());
-    glGenVertexArrays(1, &out_mesh.vao);
-    glGenBuffers(1, &out_mesh.vbo);
-
-    glBindVertexArray(out_mesh.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, out_mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
-
-    constexpr GLsizei stride = sizeof(Vertex);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(6 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(9 * sizeof(float)));
-    glEnableVertexAttribArray(3);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
-
+    upload_mesh(vertices, out_mesh);
     std::cout << "[SCENA] Wczytano model (" << out_mesh.vertex_count / 3 << " trojkatow): " << obj_path << "\n";
     return true;
+}
+
+/**
+ * @brief Wczytuje model Pac-Mana z podziałem na korpus (OBSphere.002/003) oraz górną (OBSphere.004) i dolną szczękę (OBSphere.005).
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+bool MazeScene::load_pacman_meshes(const std::string& obj_path) {
+    std::vector<Vertex> body_verts;
+    std::vector<Vertex> upper_jaw_verts;
+    std::vector<Vertex> lower_jaw_verts;
+
+    bool ok = parse_obj_triangles(obj_path, [&](const std::string& active_object, const Vec3& p0, const Vec3& p1, const Vec3& p2, const Vec3& n, const MaterialColor& tri_mat) {
+        std::vector<Vertex>* target = &body_verts;
+        if (active_object == "OBSphere.004") {
+            target = &upper_jaw_verts;
+        } else if (active_object == "OBSphere.005") {
+            target = &lower_jaw_verts;
+        }
+        target->push_back({ p0.x, p0.y, p0.z, n.x, n.y, n.z, tri_mat.dr, tri_mat.dg, tri_mat.db, tri_mat.er, tri_mat.eg, tri_mat.eb });
+        target->push_back({ p1.x, p1.y, p1.z, n.x, n.y, n.z, tri_mat.dr, tri_mat.dg, tri_mat.db, tri_mat.er, tri_mat.eg, tri_mat.eb });
+        target->push_back({ p2.x, p2.y, p2.z, n.x, n.y, n.z, tri_mat.dr, tri_mat.dg, tri_mat.db, tri_mat.er, tri_mat.eg, tri_mat.eb });
+    });
+
+    if (!ok) {
+        return false;
+    }
+
+    upload_mesh(body_verts, pacman_body_mesh_);
+    upload_mesh(upper_jaw_verts, pacman_upper_jaw_mesh_);
+    upload_mesh(lower_jaw_verts, pacman_lower_jaw_mesh_);
+
+    int total_tris = (pacman_body_mesh_.vertex_count + pacman_upper_jaw_mesh_.vertex_count + pacman_lower_jaw_mesh_.vertex_count) / 3;
+    std::cout << "[SCENA] Wczytano animowanego Pac-Mana (" << total_tris << " trojkatow): " << obj_path << "\n";
+    return total_tris > 0;
 }
 
 /**
@@ -465,15 +670,26 @@ void MazeScene::move_pacman_with_collisions(float step_x, float step_z) {
     }
 }
 
+/**
+ * @brief Przywraca początkową pozycję Pac-Mana, fazę animacji szczęki oraz domyślne ustawienie kamery.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::reset_scene() {
     pacman_x_ = kPacmanStartX;
     pacman_z_ = kPacmanStartZ;
     pacman_yaw_rad_ = kDefaultCamYawRad;
+    pacman_chomp_phase_ = 0.0f;
     cam_yaw_rad_ = kDefaultCamYawRad;
     cam_pitch_deg_ = kDefaultCamPitchDeg;
     cam_distance_ = kDefaultCamDistance;
 }
 
+/**
+ * @brief Aktualizuje ruch Pac-Mana, fazę animacji otwierania ust oraz kamerę TPP.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::update(float delta_time, GLFWwindow* window) {
     elapsed_time_ += delta_time;
 
@@ -505,6 +721,7 @@ void MazeScene::update(float delta_time, GLFWwindow* window) {
         strafe_dir -= 1.0f;
     }
 
+    bool is_moving = false;
     if (move_dir != 0.0f || strafe_dir != 0.0f) {
         float vx = fwd_x * move_dir + fwd_z * strafe_dir;
         float vz = fwd_z * move_dir - fwd_x * strafe_dir;
@@ -516,8 +733,12 @@ void MazeScene::update(float delta_time, GLFWwindow* window) {
             float step_x = vx * kPacmanSpeed * delta_time;
             float step_z = vz * kPacmanSpeed * delta_time;
             move_pacman_with_collisions(step_x, step_z);
+            is_moving = true;
         }
     }
+
+    const float chomp_speed = is_moving ? kPacmanMoveChompSpeed : kPacmanIdleChompSpeed;
+    pacman_chomp_phase_ += delta_time * chomp_speed;
 
     if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) {
         reset_scene();
@@ -545,6 +766,11 @@ void MazeScene::on_scroll(double yoffset) {
     cam_distance_ = std::max(2.0f, std::min(14.0f, cam_distance_ - static_cast<float>(yoffset) * 0.5f));
 }
 
+/**
+ * @brief Renderuje labirynt, animowanego Pac-Mana (korpus i ruchome szczęki) oraz duszki w zagrodzie.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::render(int window_width, int window_height) const {
     if (maze_mesh_.vao == 0 || window_width <= 0 || window_height <= 0) {
         return;
@@ -608,12 +834,25 @@ void MazeScene::render(int window_width, int window_height) const {
     glBindVertexArray(maze_mesh_.vao);
     glDrawArrays(GL_TRIANGLES, 0, maze_mesh_.vertex_count);
 
-    // 2. Ruchomy Pac-Man na podłodze labiryntu
-    if (pacman_mesh_.vao != 0) {
+    // 2. Ruchomy i animowany Pac-Man na podłodze labiryntu
+    const float mouth_open_rad = 0.5f * (1.0f - std::cos(pacman_chomp_phase_)) * kPacmanMaxMouthAngleRad;
+    if (pacman_body_mesh_.vao != 0) {
         make_transform_y(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, model);
         shader_->set_mat4("uModel", model);
-        glBindVertexArray(pacman_mesh_.vao);
-        glDrawArrays(GL_TRIANGLES, 0, pacman_mesh_.vertex_count);
+        glBindVertexArray(pacman_body_mesh_.vao);
+        glDrawArrays(GL_TRIANGLES, 0, pacman_body_mesh_.vertex_count);
+    }
+    if (pacman_upper_jaw_mesh_.vao != 0) {
+        make_pacman_jaw_transform(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, kPacmanJawHingeY, -mouth_open_rad, model);
+        shader_->set_mat4("uModel", model);
+        glBindVertexArray(pacman_upper_jaw_mesh_.vao);
+        glDrawArrays(GL_TRIANGLES, 0, pacman_upper_jaw_mesh_.vertex_count);
+    }
+    if (pacman_lower_jaw_mesh_.vao != 0) {
+        make_pacman_jaw_transform(pacman_x_, kFloorY, pacman_z_, pacman_yaw_rad_, kPacmanJawHingeY, mouth_open_rad, model);
+        shader_->set_mat4("uModel", model);
+        glBindVertexArray(pacman_lower_jaw_mesh_.vao);
+        glDrawArrays(GL_TRIANGLES, 0, pacman_lower_jaw_mesh_.vertex_count);
     }
 
     // 3. Duszki w początkowej zagrodzie w środku labiryntu
