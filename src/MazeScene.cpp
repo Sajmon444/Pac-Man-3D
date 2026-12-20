@@ -28,10 +28,14 @@ namespace {
     constexpr float kPacmanIdleChompSpeed = 6.0f;
     constexpr float kPacmanMoveChompSpeed = 14.0f;
 
-    // Kamera zza pleców
+    // Kamera zza pleców 
     constexpr float kDefaultCamYawRad = 0.0f;
-    constexpr float kDefaultCamPitchDeg = 18.0f;
-    constexpr float kDefaultCamDistance = 3.6f;
+    constexpr float kDefaultCamPitchDeg = 32.0f;  ///< Domyślny kąt pochylenia kamery w stopniach (łatwy do edycji).
+    constexpr float kDefaultCamDistance = 5.0f;   ///< Domyślne oddalenie kamery po starcie gry oraz po kliknięciu C.
+    constexpr float kMinCamDistance = 2.0f;       ///< Minimalne przybliżenie kamery kółkiem myszy.
+    constexpr float kMaxCamDistance = 12.0f;      ///< Maksymalne oddalenie kamery kółkiem myszy (łatwe do edycji).
+    constexpr float kCamLookAheadDistance = 2.0f; ///< Przesunięcie punktu patrzenia przed Pac-Mana (więcej pola z przodu).
+    constexpr float kMazeTopY = 6.75f;            ///< Wysokość powyżej górnej krawędzi ścian labiryntu.
 
     struct Vec3 {
         float x, y, z;
@@ -381,6 +385,7 @@ MazeScene::MazeScene(const std::string& models_dir)
       cam_yaw_rad_(kDefaultCamYawRad),
       cam_pitch_deg_(kDefaultCamPitchDeg),
       cam_distance_(kDefaultCamDistance),
+      cam_follow_pacman_(true),
       maze_min_x_(1e9f),
       maze_max_x_(-1e9f),
       maze_min_z_(1e9f),
@@ -675,15 +680,30 @@ void MazeScene::move_pacman_with_collisions(float step_x, float step_z) {
  * @author Szymon Pawełczyk (39101)
  * @date 2026-12-20
  */
+/**
+ * @brief Przywraca domyślne ustawienia kamery (takie jak po starcie gry) i przykleja ją za plecami Pac-Mana.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
+void MazeScene::reset_camera() {
+    cam_yaw_rad_ = pacman_yaw_rad_;
+    cam_pitch_deg_ = kDefaultCamPitchDeg;
+    cam_distance_ = kDefaultCamDistance;
+    cam_follow_pacman_ = true;
+    first_mouse_ = true;
+}
+
+/**
+ * @brief Przywraca początkową pozycję Pac-Mana, fazę animacji szczęki oraz domyślne ustawienie kamery.
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::reset_scene() {
     pacman_x_ = kPacmanStartX;
     pacman_z_ = kPacmanStartZ;
     pacman_yaw_rad_ = kDefaultCamYawRad;
     pacman_chomp_phase_ = 0.0f;
-    cam_yaw_rad_ = kDefaultCamYawRad;
-    cam_pitch_deg_ = kDefaultCamPitchDeg;
-    cam_distance_ = kDefaultCamDistance;
-    first_mouse_ = true;
+    reset_camera();
 }
 
 /**
@@ -694,12 +714,15 @@ void MazeScene::reset_scene() {
 void MazeScene::update(float delta_time, GLFWwindow* window) {
     elapsed_time_ += delta_time;
 
-    // Obrót postaci Pac-Mana klawiszami A/D lub strzałkami Lewo/Prawo (niezależnie od kamery)
+    // Obrót postaci Pac-Mana klawiszami A/D lub strzałkami Lewo/Prawo (kamera podąża tylko w trybie przyklejenia)
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) {
         pacman_yaw_rad_ += kTurnSpeedRad * delta_time;
     }
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) {
         pacman_yaw_rad_ -= kTurnSpeedRad * delta_time;
+    }
+    if (cam_follow_pacman_) {
+        cam_yaw_rad_ = pacman_yaw_rad_;
     }
 
     float fwd_x = std::sin(pacman_yaw_rad_);
@@ -740,6 +763,9 @@ void MazeScene::update(float delta_time, GLFWwindow* window) {
     const float chomp_speed = is_moving ? kPacmanMoveChompSpeed : kPacmanIdleChompSpeed;
     pacman_chomp_phase_ += delta_time * chomp_speed;
 
+    if (glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS) {
+        reset_camera();
+    }
     if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) {
         reset_scene();
     }
@@ -773,12 +799,22 @@ void MazeScene::on_cursor_pos(double xpos, double ypos) {
     last_mouse_x_ = xpos;
     last_mouse_y_ = ypos;
 
-    cam_yaw_rad_ -= static_cast<float>(dx) * 0.004f;
-    cam_pitch_deg_ = std::max(5.0f, std::min(65.0f, cam_pitch_deg_ + static_cast<float>(dy) * 0.18f));
+    if (std::abs(dx) > 1.5 || std::abs(dy) > 1.5) {
+        cam_follow_pacman_ = false;
+    }
+    if (!cam_follow_pacman_) {
+        cam_yaw_rad_ -= static_cast<float>(dx) * 0.004f;
+        cam_pitch_deg_ = std::max(5.0f, std::min(75.0f, cam_pitch_deg_ + static_cast<float>(dy) * 0.18f));
+    }
 }
 
+/**
+ * @brief Przybliża i oddala kamerę kółkiem myszy w zakresie [kMinCamDistance, kMaxCamDistance].
+ * @author Szymon Pawełczyk (39101)
+ * @date 2026-12-20
+ */
 void MazeScene::on_scroll(double yoffset) {
-    cam_distance_ = std::max(2.0f, std::min(14.0f, cam_distance_ - static_cast<float>(yoffset) * 0.5f));
+    cam_distance_ = std::max(kMinCamDistance, std::min(kMaxCamDistance, cam_distance_ - static_cast<float>(yoffset) * 0.8f));
 }
 
 /**
@@ -801,32 +837,36 @@ void MazeScene::render(int window_width, int window_height) const {
 
     float desired_eye_x = pacman_x_ - fwd_x * horiz_dist;
     float desired_eye_z = pacman_z_ - fwd_z * horiz_dist;
+    float desired_eye_y = (kFloorY + 0.65f) + vert_offset;
 
-    // Zabezpieczenie przed wejściem kamery w ścianę za plecami Pac-Mana (spring-arm)
-    float safe_t = 0.0f;
-    constexpr int kRaySteps = 24;
-    for (int i = 1; i <= kRaySteps; ++i) {
-        float t = static_cast<float>(i) / static_cast<float>(kRaySteps);
-        float test_x = pacman_x_ + (desired_eye_x - pacman_x_) * t;
-        float test_z = pacman_z_ + (desired_eye_z - pacman_z_) * t;
-        if (collides_with_walls(test_x, test_z, 0.22f)) {
-            break;
+    // Gdy kamera znajduje się ponad ścianami labiryntu, nie koliduje z nimi; w korytarzach działa spring-arm
+    float safe_t = 1.0f;
+    if (desired_eye_y <= kMazeTopY) {
+        safe_t = 0.0f;
+        constexpr int kRaySteps = 24;
+        for (int i = 1; i <= kRaySteps; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(kRaySteps);
+            float test_x = pacman_x_ + (desired_eye_x - pacman_x_) * t;
+            float test_z = pacman_z_ + (desired_eye_z - pacman_z_) * t;
+            if (collides_with_walls(test_x, test_z, 0.22f)) {
+                break;
+            }
+            safe_t = t;
         }
-        safe_t = t;
+        safe_t = std::max(0.22f, safe_t);
     }
-    safe_t = std::max(0.22f, safe_t);
 
     float eye_x = pacman_x_ + (desired_eye_x - pacman_x_) * safe_t;
     float eye_z = pacman_z_ + (desired_eye_z - pacman_z_) * safe_t;
-    // Gdy ściana jest tuż za Pac-Manem, lekko unosimy kamerę ponad jego głowę
+    // Gdy ściana wymusi przybliżenie kamery w korytarzu, lekko unosimy ją ponad Pac-Mana
     float eye_y = (kFloorY + 0.65f) + vert_offset * safe_t + (1.0f - safe_t) * 0.75f;
 
     Vec3 eye{ eye_x, eye_y, eye_z };
-    // Punkt obserwacji skupiony na Pac-Manie, wokół którego obraca się kamera TPP
+    // Punkt obserwacji wysunięty przed Pac-Mana, aby było widać więcej pola przed nim
     Vec3 target{
-        pacman_x_,
+        pacman_x_ + fwd_x * kCamLookAheadDistance,
         kFloorY + 0.85f,
-        pacman_z_
+        pacman_z_ + fwd_z * kCamLookAheadDistance
     };
     Vec3 up{ 0.0f, 1.0f, 0.0f };
 

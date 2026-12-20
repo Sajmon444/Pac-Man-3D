@@ -81,6 +81,13 @@ public:
      */
     void reset_scene();
 
+    /**
+     * @brief Przywraca domyślne ustawienia kamery (takie jak po starcie gry) i przykleja ją za plecami Pac-Mana.
+     * @author Szymon Pawełczyk (39101)
+     * @date 2026-12-20
+     */
+    void reset_camera();
+
 private:
     struct Vertex {
         float px, py, pz;
@@ -127,6 +134,7 @@ private:
     float cam_yaw_rad_;
     float cam_pitch_deg_;
     float cam_distance_;
+    bool cam_follow_pacman_;
 
     float maze_min_x_; ///< Minimalna współrzędna X labiryntu.
     float maze_max_x_; ///< Maksymalna współrzędna X labiryntu.

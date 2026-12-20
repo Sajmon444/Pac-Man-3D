@@ -60,10 +60,11 @@ bool hit_test_menu_button(GLFWwindow* window, double xpos, double ypos, MenuOpti
  */
 void start_game(GLFWwindow* window) {
     current_state = GameState::PLAYING;
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    glfwPollEvents();
     if (g_maze_scene != nullptr) {
         g_maze_scene->reset_scene();
     }
-    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     std::cout << "[STAN] Przejscie do sceny z labiryntem (PLAYING).\n";
 }
 
