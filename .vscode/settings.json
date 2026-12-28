@@ -1,0 +1,8 @@
+{
+    "code-runner.runInTerminal": true,
+    "code-runner.saveAllFilesBeforeRun": true,
+    "code-runner.executorMap": {
+        "cpp": "cmd /c \"$workspaceRoot\\.vscode\\build.bat\" run",
+        "c": "cmd /c \"$workspaceRoot\\.vscode\\build.bat\" run"
+    }
+}

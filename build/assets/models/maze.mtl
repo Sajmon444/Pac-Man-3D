@@ -1,0 +1,8 @@
+# Exported from Pacman.blend (GRMapa)
+newmtl MazeBody
+Kd 0.045 0.055 0.095
+Ke 0.000 0.000 0.000
+
+newmtl MazeNeon
+Kd 0.060 0.220 0.950
+Ke 0.030 0.140 0.850
